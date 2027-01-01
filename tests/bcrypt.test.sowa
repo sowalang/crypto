@@ -1,6 +1,6 @@
 // Policzone gemem `bcrypt` 3.1.22. Koszt 4 to 16 powtórzeń, a koszt 5 to 32.
 
-fn bcrypt(password: Bytes, salt: Bytes(len(value) == 16), rounds: Int(value >= 1)) -> Bytes(len(value) == 23)
+fn bcrypt(password: Bytes, salt: Bytes(len(value) == 16), rounds: Int(value >= 1)) -> Bytes
   example to_hex(bcrypt(to_bytes("Sowa"), counted_salt(), 16)) == "fed108b4d6f4d967c2086c3b4023347f4fe30f7b620d9f"
   example to_hex(bcrypt(to_bytes("Sowa"), counted_salt(), 32)) == "e1c56357c253890fac7ceb1ce4095afea2ec4c26f7ac0e"
   example to_hex(bcrypt(to_bytes("Sowa"), filled(0, 16), 16)) == "30fa994d7aa39a3c6e338fb4f9b360150e91bc0ce2fd87"

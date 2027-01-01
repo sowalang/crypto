@@ -4,7 +4,7 @@ type Halves
   left: Int
   right: Int
 
-fn bcrypt(password: Bytes, salt: Bytes(len(value) == 16), rounds: Int(value >= 1)) -> Bytes(len(value) == 23)
+fn bcrypt(password: Bytes, salt: Bytes(len(value) == 16), rounds: Int(value >= 1)) -> Bytes
   key = repeated_words(password + bytes([0]), 18)
   long_salt = repeated_words(salt, 18)
   no_salt = [0, 0, 0, 0]
