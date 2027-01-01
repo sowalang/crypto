@@ -84,7 +84,7 @@ Algorytm wybiera funkcja, którą wołasz, a nie token. Token z innym algorytmem
 
 - **Podpis ML-DSA-65 ma 3309 bajtów**, a token z nim ponad 4400 znaków, więc nie zmieści się w ciasteczku. Gdy token wydaje i sprawdza jeden program, użyj `shared_jwt`.
 - **Kto ma klucz do `shared_jwt`, ten może wydać dowolny token.** Nie dawaj go programom, które mają tokeny tylko sprawdzać. Dla nich jest `public_jwt`.
-- **Tokenu nie da się odwołać przed terminem.** Ustaw krótki `exp` albo trzymaj sesje w bazie, jak [soweb-accounts](https://github.com/sowalang/soweb-accounts).
+- **Tokenu nie da się odwołać przed terminem.** Ustaw krótki `exp` albo trzymaj sesje w bazie.
 - **Dane w tokenie są jawne.** Podpis chroni je przed zmianą, a nie przed odczytaniem.
 - **Zegary muszą być zgodne.** Token przestaje działać dokładnie w sekundzie `exp`. Biblioteka nie dolicza zapasu.
 - **Losowość podaje aplikacja**, bo biblioteka nie ma do niej dostępu. `new_key` bierze `random.token() + random.token()`, a `sign` i `public_jwt` jeden `random.token()`. Przy `new_key` `sowa check` pokaże uwagę, że nie wiadomo, czy tekst pasuje, bo kompilator nie zna jeszcze długości `random.token()`.
