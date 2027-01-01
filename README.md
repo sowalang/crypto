@@ -77,7 +77,7 @@ Hasła użytkowników zapisuj przez wbudowane `password_hash`, a nie przez `sha2
 Rails (`has_secure_password`), PHP i wiele innych programów zapisuje hasła jako `$2a$12$…`, `$2b$12$…` albo `$2y$12$…`. To bcrypt. `bcrypt_matches` sprawdza takie hasło, więc ludzie logują się po staremu:
 
 ```
-fn can_log_in(email: String, password: String, db: Db, threads: Threads) -> Bool
+fn can_log_in(email: String, password: String, db: DbRead, threads: Threads) -> Bool
   // Gdy nie ma konta, liczy się ten skrót. Nikt nie zna hasła do niego.
   hash = stored_hash(email, db) as String or "$2a$12$TCKRIjXxXYrKDlX1nMZsVusvtDFD.Ryc/q2PlO3y4DFwrDu/sfig2"
   return at(threads.map([hash], h => crypto.bcrypt_matches(password, h)), 0)
