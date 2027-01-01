@@ -1,0 +1,319 @@
+type Sha
+  a: Int
+  b: Int
+  c: Int
+  d: Int
+  e: Int
+  f: Int
+  g: Int
+  h: Int
+
+fn sha256(data: Bytes) -> Bytes(len(value) == 32)
+  return digest(added(start(), data, 0))
+
+fn hmac(data: Bytes, key: HmacKey) -> Bytes(len(value) == 32)
+  inner = digest(added(padded(key, 54), data, 64))
+  return digest(added(padded(key, 92), inner, 64))
+
+fn same(a: Bytes, b: Bytes) -> Bool
+  if len(a) != len(b)
+    return false
+  var different = 0
+  var i = 0
+  while i < len(a)
+    different = bit_or(different, bit_xor(at(a, i), at(b, i)))
+    i = i + 1
+  return different == 0
+
+fn pbkdf2(password: Bytes, salt: Bytes, rounds: Int(value >= 1)) -> Bytes(len(value) == 32)
+  // Początek obu skrótów zależy tylko od hasła, więc liczy się raz, a nie w każdym powtórzeniu.
+  inner = padded(password, 54)
+  outer = padded(password, 92)
+  keys = round_keys()
+  var s = added(outer, digest(added(inner, salt + bytes([0, 0, 0, 1]), 64)), 64)
+  var sum = s
+  var i = 1
+  while i < rounds
+    s = mixed(outer, schedule(tail(mixed(inner, schedule(tail(s)), keys))), keys)
+    sum = Sha(a: bit_xor(sum.a, s.a), b: bit_xor(sum.b, s.b), c: bit_xor(sum.c, s.c), d: bit_xor(sum.d, s.d), e: bit_xor(sum.e, s.e), f: bit_xor(sum.f, s.f), g: bit_xor(sum.g, s.g), h: bit_xor(sum.h, s.h))
+    i = i + 1
+  return digest(sum)
+
+fn base64(data: Bytes) -> String
+  out = encoded(data, "+/")
+  if len(data) % 3 == 1
+    return out + "=="
+  if len(data) % 3 == 2
+    return out + "="
+  return out
+
+fn from_base64(text: String) -> Bytes | NotBase64
+  if len(text) % 4 != 0 || not matches(text, "^[A-Za-z0-9+/]*={0,2}$")
+    return NotBase64
+  return decoded(remove(text, "="), "+/")
+
+fn base64url(data: Bytes) -> String
+  return encoded(data, "-_")
+
+fn from_base64url(text: String) -> Bytes | NotBase64
+  return decoded(text, "-_")
+
+fn new_key(random: TwoTokens) -> PrivateKey
+  return sha256(to_bytes(random))
+
+fn public_key(key: PrivateKey) -> PublicKey
+  return mldsa_public_key(key)
+
+fn sign(data: Bytes, key: PrivateKey, random: String) -> Signature
+  return mldsa_sign(data, key, sha256(to_bytes(random)))
+
+fn is_signed(data: Bytes, signature: Bytes, key: PublicKey) -> Bool
+  return mldsa_is_signed(data, signature, key)
+
+// JWT
+
+type Claims
+  aud: String | List<String>
+  exp: Int
+  nbf: Int | NoField
+
+type Header
+  alg: String
+  crit: List<String> | NoField
+
+type Parts
+  signed: Bytes
+  signature: Bytes
+  claims: String
+
+fn shared_jwt(claims: String, key: SharedKey) -> String | BadClaims
+  text = try unsigned("HS256", claims)
+  return text + "." + base64url(hmac(to_bytes(text), key))
+
+fn read_shared_jwt(token: String, key: SharedKey, audience: String, now: Int) -> String | JwtError
+  p = try parts(token, "HS256")
+  if not same(p.signature, hmac(p.signed, key))
+    return BadJwt
+  return valid_claims(p.claims, audience, now)
+
+fn public_jwt(claims: String, key: PrivateKey, random: String) -> String | BadClaims
+  text = try unsigned("ML-DSA-65", claims)
+  return text + "." + base64url(sign(to_bytes(text), key, random))
+
+fn read_public_jwt(token: String, key: PublicKey, audience: String, now: Int) -> String | JwtError
+  p = try parts(token, "ML-DSA-65")
+  if not is_signed(p.signed, p.signature, key)
+    return BadJwt
+  return valid_claims(p.claims, audience, now)
+
+fn unsigned(alg: String, claims: String) -> String | BadClaims
+  claims as Claims or return BadClaims
+  return base64url(to_bytes(to_json(Header(alg: alg, crit: NoField)))) + "." + base64url(to_bytes(claims))
+
+// Algorytm wybiera funkcja, którą woła program. Nagłówek może go tylko potwierdzić.
+fn parts(token: String, alg: String) -> Parts | BadJwt
+  pieces = split(token, ".")
+  if len(pieces) != 3
+    return BadJwt
+  header = text_of(at(pieces, 0)) as String or return BadJwt
+  h = header as Header or return BadJwt
+  // `crit` to rozszerzenia, bez których tokenu nie wolno przyjąć. Biblioteka nie zna żadnego.
+  if h.alg != alg || h.crit != NoField
+    return BadJwt
+  return Parts(
+    signed: to_bytes(at(pieces, 0) + "." + at(pieces, 1)),
+    signature: from_base64url(at(pieces, 2)) as Bytes or return BadJwt,
+    claims: text_of(at(pieces, 1)) as String or return BadJwt,
+  )
+
+fn text_of(part: String) -> String | NotBase64 | NotText
+  return to_text(try from_base64url(part))
+
+fn valid_claims(claims: String, audience: String, now: Int) -> String | JwtError
+  c = claims as Claims or return BadJwt
+  if not is_for(c.aud, audience)
+    return BadJwt
+  if now < (c.nbf as Int or now)
+    return BadJwt
+  if now >= c.exp
+    return ExpiredJwt
+  return claims
+
+fn is_for(aud: String | List<String>, audience: String) -> Bool
+  match aud
+    String one => return one == audience
+    List many  => return contains(many, audience)
+
+// Base64
+
+// 3 bajty to 4 znaki po 6 bitów. Reszta z jednego bajtu to 2 znaki, a z dwóch 3.
+fn encoded(data: Bytes, last: String) -> String
+  abc = letters(last)
+  var out = ""
+  var i = 0
+  while i + 2 < len(data)
+    n = at(data, i) * 65536 + at(data, i + 1) * 256 + at(data, i + 2)
+    out = out + at(abc, shift_right(n, 18)) + at(abc, bit_and(shift_right(n, 12), 63)) + at(abc, bit_and(shift_right(n, 6), 63)) + at(abc, bit_and(n, 63))
+    i = i + 3
+  if i + 1 == len(data)
+    n = at(data, i)
+    return out + at(abc, shift_right(n, 2)) + at(abc, bit_and(n, 3) * 16)
+  if i + 2 == len(data)
+    n = at(data, i) * 256 + at(data, i + 1)
+    return out + at(abc, shift_right(n, 10)) + at(abc, bit_and(shift_right(n, 4), 63)) + at(abc, bit_and(n, 15) * 4)
+  return out
+
+fn letters(last: String) -> List<String>
+  return chars("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" + last)
+
+// Ten sam zapis ma zawsze jedną postać: bity, które zostają na końcu, muszą być zerami.
+fn decoded(text: String, last: String) -> Bytes | NotBase64
+  numbers = letter_numbers(last)
+  codes = to_bytes(text)
+  var out = []
+  var held = 0
+  var bits = 0
+  var i = 0
+  while i < len(codes)
+    n = at(numbers, at(codes, i))
+    if n == 64
+      return NotBase64
+    held = held * 64 + n
+    bits = bits + 6
+    if bits >= 8
+      bits = bits - 8
+      out = out + [shift_right(held, bits)]
+      held = bit_and(held, shift_left(1, bits) - 1)
+    i = i + 1
+  if bits == 6 || held != 0
+    return NotBase64
+  return bytes(out)
+
+// Dla każdego z 256 bajtów numer znaku w alfabecie, a 64, gdy nie ma go w alfabecie.
+fn letter_numbers(last: String) -> Bytes
+  var out = []
+  while len(out) < 256
+    out = out + [64]
+  var table = bytes(out)
+  codes = to_bytes(join(letters(last), ""))
+  var i = 0
+  while i < len(codes)
+    table = replace_at(table, at(codes, i), i)
+    i = i + 1
+  return table
+
+// SHA-256
+
+// Początki ułamków z pierwiastków kwadratowych pierwszych ośmiu liczb pierwszych.
+fn start() -> Sha
+  return Sha(a: 1779033703, b: 3144134277, c: 1013904242, d: 2773480762, e: 1359893119, f: 2600822924, g: 528734635, h: 1541459225)
+
+fn digest(s: Sha) -> Bytes(len(value) == 32)
+  return bytes(big32(s.a) + big32(s.b) + big32(s.c) + big32(s.d) + big32(s.e) + big32(s.f) + big32(s.g) + big32(s.h))
+
+fn big32(x: Int) -> List<Int>
+  return [shift_right(x, 24), bit_and(shift_right(x, 16), 255), bit_and(shift_right(x, 8), 255), bit_and(x, 255)]
+
+fn low32(x: Int) -> Int
+  return bit_and(x, 4294967295)
+
+// Klucz HMAC dopełniony do bloku, każdy bajt zmieniony przez xor z `mark`.
+fn padded(key: Bytes, mark: Int) -> Sha
+  var short = key
+  if len(key) > 64
+    short = sha256(key)
+  var block = []
+  while len(block) < 64
+    if len(block) < len(short)
+      block = block + [bit_xor(at(short, len(block)), mark)]
+    else
+      block = block + [mark]
+  return mixed(start(), schedule(block_words(bytes(block), 0)), round_keys())
+
+// Skrót po dodaniu całego tekstu i zakończenia: bajtu 128, zer i długości w bitach. `before` to bajty policzone wcześniej.
+fn added(from: Sha, b: Bytes, before: Int) -> Sha
+  var ending = [128]
+  while (len(b) + len(ending)) % 64 != 56
+    ending = ending + [0]
+  bits = (before + len(b)) * 8
+  all = b + bytes(ending + big32(shift_right(bits, 32)) + big32(low32(bits)))
+  keys = round_keys()
+  var s = from
+  var k = 0
+  while k < len(all)
+    s = mixed(s, schedule(block_words(all, k)), keys)
+    k = k + 64
+  return s
+
+fn block_words(b: Bytes, from: Int) -> List<Int>
+  var w = []
+  var k = from
+  while len(w) < 16
+    w = w + [shift_left(at(b, k), 24) + shift_left(at(b, k + 1), 16) + shift_left(at(b, k + 2), 8) + at(b, k + 3)]
+    k = k + 4
+  return w
+
+// Ostatni blok HMAC ze skrótu: 32 bajty, zakończenie i długość (64 + 32) * 8 bitów.
+fn tail(s: Sha) -> List<Int>
+  return [s.a, s.b, s.c, s.d, s.e, s.f, s.g, s.h, 2147483648, 0, 0, 0, 0, 0, 0, 768]
+
+// 16 słów bloku i 48 policzonych z nich.
+fn schedule(block: List<Int>) -> List<Int>
+  var w = block
+  var i = 16
+  while i < 64
+    x = twice(at(w, i - 15))
+    y = twice(at(w, i - 2))
+    s0 = bit_xor(bit_xor(shift_right(x, 7), shift_right(x, 18)), shift_right(at(w, i - 15), 3))
+    s1 = bit_xor(bit_xor(shift_right(y, 17), shift_right(y, 19)), shift_right(at(w, i - 2), 10))
+    w = w + [low32(at(w, i - 16) + s0 + at(w, i - 7) + s1)]
+    i = i + 1
+  return w
+
+// Najniższe 20 bitów powtórzone nad 32 bitami. Dolne 32 bity po przesunięciu w prawo o n, najwyżej 20, to obrót o n.
+// Wyższe bity obcina dopiero low32 całej sumy.
+fn twice(x: Int) -> Int
+  return x + shift_left(bit_and(x, 1048575), 32)
+
+fn mixed(s: Sha, w: List<Int>, keys: List<Int>) -> Sha
+  var a = s.a
+  var b = s.b
+  var c = s.c
+  var d = s.d
+  var e = s.e
+  var f = s.f
+  var g = s.g
+  var h = s.h
+  var i = 0
+  while i < 64
+    choice = bit_xor(g, bit_and(e, bit_xor(f, g)))
+    most = bit_or(bit_and(a, b), bit_and(c, bit_or(a, b)))
+    // Obroty e o 6, 11 i 25 oraz a o 2, 13 i 22: wspólna część obrotu na końcu.
+    e2 = twice(e)
+    e3 = twice(low32(bit_xor(e, bit_xor(shift_right(e2, 5), shift_right(e2, 19)))))
+    a2 = twice(a)
+    a3 = twice(low32(bit_xor(a, bit_xor(shift_right(a2, 11), shift_right(a2, 20)))))
+    t = h + shift_right(e3, 6) + choice + at(keys, i) + at(w, i)
+    h = g
+    g = f
+    f = e
+    e = low32(d + t)
+    d = c
+    c = b
+    b = a
+    a = low32(t + shift_right(a3, 2) + most)
+    i = i + 1
+  return Sha(a: low32(s.a + a), b: low32(s.b + b), c: low32(s.c + c), d: low32(s.d + d), e: low32(s.e + e), f: low32(s.f + f), g: low32(s.g + g), h: low32(s.h + h))
+
+// Stałe z normy SHA-256: początki ułamków z pierwiastków sześciennych kolejnych 64 liczb pierwszych.
+fn round_keys() -> List<Int>
+  return [
+    1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
+    3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
+    3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
+    2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
+    666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
+    2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
+    430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
+    1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298,
+  ]

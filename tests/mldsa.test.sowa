@@ -1,0 +1,143 @@
+// Wektory z NIST ACVP (klucz), RFC 9964 (ziarno z samych zer) i Wycheproof (ziarno z bajtów 42).
+// Zamiast całych kluczy i podpisów stoi ich SHA-256.
+
+fn mldsa_public_key(seed: PrivateKey) -> PublicKey
+  example to_hex(sha256(mldsa_public_key(bytes([137, 250, 104, 196, 251, 145, 239, 75, 153, 136, 31, 238, 201, 193, 1, 185, 181, 131, 135, 210, 10, 196, 144, 103, 252, 208, 148, 142, 230, 58, 189, 247])))) == "2e1ce7bf4fa9e8fe95222ee73e72656b3fda0c15b5f0fc0f5906f4a20254c9e7"
+  example to_hex(sha256(mldsa_public_key(filled(0, 32)))) == "085ba380ff386dd52e42349c6eb88489d6058ea541a4e3fb0dce9a3fd1f7a911"
+
+// Ostatnie trzy podpisy udają się za 1., 2. i 5. próbą.
+fn mldsa_sign(data: Bytes, seed: PrivateKey, rnd: Bytes(len(value) == 32)) -> Signature
+  example to_hex(sha256(mldsa_sign(to_bytes("eyJhbGciOiJNTC1EU0EtNjUiLCJraWQiOiJTdWl1MjlxYmZ1YUJhUjRBdHMtYzZYUUJlUEJfT3BBeEF3Y1RSXzBLWFZNIn0.SXTigJlzIGEgZGFuZ2Vyb3VzIGJ1c2luZXNzLCBGcm9kbywgZ29pbmcgb3V0IHlvdXIgZG9vci4"), filled(0, 32), filled(0, 32)))) == "2d3d1ba6581e89392226d707e2fe24e3326f80b9f7c6865707be9bd6f89d6ec6"
+  example to_hex(sha256(mldsa_sign(to_bytes("Hello world"), filled(42, 32), filled(0, 32)))) == "39fbbb0d97a52c79844213b325af823a7f16a174e00a5b3daeb3e6e6d1c89681"
+  example to_hex(sha256(mldsa_sign(bytes([7]) + filled(0, 31), filled(42, 32), filled(0, 32)))) == "54dffec43b1410c8f11bd3f9534830dd2cb98fcd3809a2af3634a89d936954d9"
+  example to_hex(sha256(mldsa_sign(bytes([15]) + filled(0, 31), filled(42, 32), filled(0, 32)))) == "5627158fdfa74d6eee54bf2ae2f362257cca6f13f8e616de2714ddf1400a7e31"
+  example to_hex(sha256(mldsa_sign(bytes([5]) + filled(0, 31), filled(42, 32), filled(0, 32)))) == "b24ad2b44b4594641324b3b503eb28c01f82b2bef7dbe5d0c20104a137022b19"
+  // Przypadki brzegowe z Wycheproof, z ich opisami.
+  // z_max below the limit
+  example to_hex(sha256(mldsa_sign(bytes([135]) + filled(0, 31), filled(42, 32), filled(0, 32)))) == "3b0c7a89c14176246995400d9bb9b02d86b1d5e4feec92c6c4f25b8532de59e7"
+  // z_max above the limit
+  example to_hex(sha256(mldsa_sign(bytes([110, 1]) + filled(0, 30), filled(42, 32), filled(0, 32)))) == "76b0b39f41c19a3276a3a94dd69ab394adede2bbc2f3ea149b9d1c102551974f"
+  // r0_max below the limit
+  example to_hex(sha256(mldsa_sign(bytes([60]) + filled(0, 31), filled(42, 32), filled(0, 32)))) == "facafa123eb5d07715505f8645c95714d7265a5d891dee642b2c863331319c1d"
+  // r0_max above the limit
+  example to_hex(sha256(mldsa_sign(bytes([100]) + filled(0, 31), filled(42, 32), filled(0, 32)))) == "bf1ea9780242b2038b2155a548d460222090363e6fd56f98f2a20e716c4a2db0"
+  // h_ones below the limit
+  example to_hex(sha256(mldsa_sign(bytes([45, 5]) + filled(0, 30), filled(42, 32), filled(0, 32)))) == "a2efea9466471d0677a0438b7118aa82eacf9e3acaa46f9e0cc2ee2aa973bf9b"
+  // h_ones above the limit
+  example to_hex(sha256(mldsa_sign(bytes([154, 1]) + filled(0, 30), filled(42, 32), filled(0, 32)))) == "c85ba39f1176cc26e0c608c8f1726f0508a8c00989129f18b88d2f1b6e6f764d"
+  // high_bits called on the edge case
+  example to_hex(sha256(mldsa_sign(bytes([136, 3]) + filled(0, 30), filled(42, 32), filled(0, 32)))) == "535fa6f13c9b568958d6285574ded795be070176822ff6165dcf5f72de07f96f"
+  // low_bits called on the edge case
+  example to_hex(sha256(mldsa_sign(bytes([181, 2]) + filled(0, 30), filled(42, 32), filled(0, 32)))) == "4db2225d517d7660323a8ce243398024938b25fea32d1fcd0e34bd400dd1cbe9"
+  // power_2_round returns a remainder of 4096
+  example to_hex(sha256(mldsa_sign(to_bytes("Hello world"), bytes([66]) + filled(0, 31), filled(0, 32)))) == "dcf792aac6b62c48edc12ff8694449255d19c8de209d3fa13c95bc2d81954ccb"
+  // power_2_round returns a remainder of -4095
+  example to_hex(sha256(mldsa_sign(to_bytes("Hello world"), bytes([66]) + filled(0, 31), filled(0, 32)))) == "dcf792aac6b62c48edc12ff8694449255d19c8de209d3fa13c95bc2d81954ccb"
+  // sampleNTT samples the value 0 during matrix A expansion
+  example to_hex(sha256(mldsa_sign(bytes([]), bytes([145, 7]) + filled(0, 30), filled(0, 32)))) == "f8b6031054989ec716b2f51f5d0cc688bb69ba13898443008463c278919c128a"
+  // sampleNTT samples the value q-1 during matrix A expansion
+  example to_hex(sha256(mldsa_sign(bytes([]), bytes([198, 3]) + filled(0, 30), filled(0, 32)))) == "adb8752478215007bc37388f7856f1bdf52b139a2dd34f635e580dae7f26279b"
+  // sampleNTT encounters the value q (rejected) during matrix A expansion
+  example to_hex(sha256(mldsa_sign(bytes([]), bytes([44, 7]) + filled(0, 30), filled(0, 32)))) == "ad7e57f115af2982bb52f092eb5b840608cee9bccb72ff32f222a7bd748713e4"
+  // decompose coefficient mod 2*gamma2 = gamma2 during verification
+  example to_hex(sha256(mldsa_sign(filled(0, 7) + bytes([31]), filled(0, 32), filled(0, 32)))) == "a2d3e5b8a7723b7d778e1f2c38e8b59f10804466f402c25a595e75f768e92db5"
+  // centered_mod output is 0 (coefficient is multiple of 2*gamma2) during verification
+  example to_hex(sha256(mldsa_sign(filled(0, 7) + bytes([35]), filled(0, 32), filled(0, 32)))) == "ca0d81934d0908f1c71922d0a14b9ed9859093dc3d5afac1311c4efcbd01dc17"
+  // centered_mod output is 1 during verification
+  example to_hex(sha256(mldsa_sign(filled(0, 7) + bytes([137]), filled(0, 32), filled(0, 32)))) == "8a6ef7644c870cac32553a2a7403bcfc70f1d25f3f7b00f26f7753aa7b314a52"
+  // decompose coefficient mod 2*gamma2 = gamma2+1 during verification
+  example to_hex(sha256(mldsa_sign(filled(0, 6) + bytes([1, 53]), filled(0, 32), filled(0, 32)))) == "33997a3580f15190a52117b755594a1dfb47f43040d21ed2ffc1152a0f1db0e0"
+  // centered_mod output is -1 during verification
+  example to_hex(sha256(mldsa_sign(filled(0, 6) + bytes([1, 164]), filled(0, 32), filled(0, 32)))) == "47f565456487f1cb0f22af7eb6f43482a3f9a0ee33542b094604afaad798fa54"
+  // decompose coefficient mod 2*gamma2 = gamma2+2 during verification
+  example to_hex(sha256(mldsa_sign(filled(0, 6) + bytes([2, 128]), filled(0, 32), filled(0, 32)))) == "0fb90c4a81aef344a3f1e623c8a266eff145c64cbc89ec10f36259cfb6e02440"
+  // signing lowBits boundary in decompose special case (skip r0 adjustment)
+  example to_hex(sha256(mldsa_sign(filled(0, 6) + bytes([6, 51]), filled(0, 32), filled(0, 32)))) == "3f1432f77280ea125a6a6bb2e2f3ebd9440a9b12def447dedbae1a368174d41b"
+  // valid signature with maximum (ω) hints
+  example to_hex(sha256(mldsa_sign(filled(0, 6) + bytes([1, 80]), filled(0, 32), filled(0, 32)))) == "0a4fd5fffe90894ab1ace3ebcf408f184fdeef92d3ee3abd2cf8e0e742ff6f69"
+  // valid signature where one polynomial has zero hints
+  example to_hex(sha256(mldsa_sign(filled(0, 7) + bytes([132]), filled(0, 32), filled(0, 32)))) == "2d91418ffd01b479e611827a9fe109197c4f46deebfbf05f13f9f297c099b87f"
+
+// Podpis to 48 bajtów skrótu, 3200 bajtów z, 55 miejsc podpowiedzi i 6 liczb, gdzie kończą się kolejne.
+test Podpis ze zmienionym jednym bitem jest zły
+  key = mldsa_public_key(filled(42, 32))
+  data = to_bytes("Hello world")
+  signature = mldsa_sign(data, filled(42, 32), filled(0, 32))
+  mldsa_is_signed(data, signature, key)
+  for place in [0, 47, 48, 1000, 3247, 3248, 3302, 3303, 3308]
+    not mldsa_is_signed(data, changed(signature, place), key)
+  not mldsa_is_signed(changed(data, 0), signature, key)
+  not mldsa_is_signed(data, signature, mldsa_public_key(filled(43, 32)))
+
+test Podpis o złej długości jest zły
+  key = mldsa_public_key(filled(42, 32))
+  data = to_bytes("Hello world")
+  signature = mldsa_sign(data, filled(42, 32), filled(0, 32))
+  not mldsa_is_signed(data, signature + bytes([0]), key)
+  not mldsa_is_signed(data, slice(signature, 0, 3308), key)
+  not mldsa_is_signed(data, bytes([]), key)
+
+test Podpis z 55 podpowiedziami i z wielomianem bez podpowiedzi jest dobry
+  key = mldsa_public_key(filled(0, 32))
+  for last in [[1, 80], [0, 132], [2, 128]]
+    data = filled(0, 6) + bytes(last)
+    mldsa_is_signed(data, mldsa_sign(data, filled(0, 32), filled(0, 32)), key)
+
+test Podpowiedzi da się zapisać tylko w jeden sposób
+  found = unpacked_hint(packed_hint([3, 9], [1, 1, 2, 2, 2, 2])) as List<List<Int>> or []
+  found.map(h => sum(h)) == [1, 0, 1, 0, 0, 0]
+  // Kolejny wielomian zaczyna od nowa, więc jego pierwsze miejsce może być mniejsze.
+  unpacked_hint(packed_hint([9, 3], [1, 2, 2, 2, 2, 2])) != BadHint
+  // Miejsca nie po kolei, miejsce powtórzone, koniec, który się cofa, i miejsce za ostatnim końcem.
+  unpacked_hint(packed_hint([9, 3], [2, 2, 2, 2, 2, 2])) == BadHint
+  unpacked_hint(packed_hint([3, 3], [2, 2, 2, 2, 2, 2])) == BadHint
+  unpacked_hint(packed_hint([3, 9], [2, 1, 2, 2, 2, 2])) == BadHint
+  unpacked_hint(packed_hint([3, 9], [1, 1, 1, 1, 1, 1])) == BadHint
+  var places = []
+  while len(places) < 55
+    places = places + [len(places)]
+  unpacked_hint(packed_hint(places, [55, 55, 55, 55, 55, 55])) != BadHint
+  unpacked_hint(packed_hint(places, [55, 55, 55, 55, 55, 56])) == BadHint
+
+test Podpis z NIST, gdy potrzeba wielu prób
+  signature_from_mu("kZHPOBvuF0dcARmG77avse+mmXRC/TNCc1Px2hqjn8A=", "eH2lyNHjm0IXVtObrUDUTYtlmuHOQgjv/TDJVyl/eL7B9CtX+Foe2WF8NOt+VVsk6zUCVN2dOhPyDrDrMfv6SQ==") == "3d758ace312433d780403b3d4273171fb93d008b395352142c6dc5173e517310"
+  signature_from_mu("orTus4myQ0X75ZfYnUq8GR0eaalFFcE3grIILi9MTbg=", "rADkB/uBCZAEZLcH+KJQIvA9Gar6vapr4vmACBL3MlPQmZ9NiZri1W4B1xRDMLy5BGmr+m8vYEUS9eY+nPmluQ==") == "2d0abd0fe52a72dcb8ac1205ece38559f19d740fd7dd5f92c911175d4c3ae31b"
+
+// Jedyna wada tego podpisu: z ma w jednym miejscu dokładnie 524092, a norma pozwala na mniej. OpenSSL też go odrzuca.
+test Podpis z za dużą liczbą jest zły
+  signature = from_base64("02WmiISwa9QX0VlUuAymFoIVLySDsGbvoWskGGPyQBmEbfAlrMSIaq6vYimAruIOVsmmRoxYzlougwIAkkmouHRVioYmQwfCcpgq4CjYwc4y5Dx7JgTFIw/MPndJwfhOE6Qfxq5YHs227QAE7aw27EUNBV3Ha48+vIcleRgjr/k5fEIUcQADrgmpRLoLzAriejvd8n0oMeFckrspKj1e5fmCpj+0GjFwrohSiBI+bfteXJrOBJ/dNZQHcYpqAAbnTmngJOLNiBZrDvJCIQbauOR8X1r+JioxatG7XvkkdVyerUl6mHpjnEFEPR1RshGEUF1hEdQezhNF9/W06F/dgk57nKi9OwruQRLaF9+wMwg41w/6bm1c8WI3pk6wPKhRlkk8QubcX2yiQfna/Uv8yDU0yfl8/sSLgbrRKc4toYSgnEmEybN5DEQJCSXu70C1PiiMpM6Wb45JmZ50mfw6jv9kvlt4AwmAQQw3Vg6QvZevSO9qmwa89pVPkTozRsNMpWUcbQuUePCMOn8em+Nr7WE6SKrM8+++LsrSkpwN+jkcfOnd0TZDIXsmg06DkDhn+qEG4KvYuWJugrbg4l1EH7wkY0tOQFKPXmKKzeCziW5PWY85IwdjDfpTjcPl5j8rI5u8d2MdKSm119PX7xrAQY1aDag1W1yZC7zqC8SXYyKGfhFJ7dSVyWYjP/zerhNpt+I5WB6+y6O2+mzk6i6mS8rmiSeS0PJLGG8/9Y+NEoBjE6a2sM9zkP1/JUOhex7X7JCMkVeC8TTOAXOXkn8/qigtelX41ZkjrEHD6s7OVcxeiW6rTM0aAOiGCAtdcoVI3vqBBnPkj8yog/Iuz+0NQVcxvjwGBadBRDp2I+2vaJdMcTc5YMeZaaHd6HmwxbVL3LbHDCWjaxx3PAAV1FJ2/RHVhsWr2ergqdNS0nIm/Jy+iyqyQMlCHbJHobaTkQXMf6KKLmbTAm406o1R6h1ngjpUBn66Cg6KoUQqK8cgfXBO24/wpd1BmZJMLz+vQwmHq+ma1NOpjmx9j9QHx1iaiGxYB0++usLFS5TXSDMDIkRK2EvHOlczuDYgcIxFqiqWToDQTFshPN/9poPp1eBEC9Hbj+azce1ur/t6jshA8i4ebIoCyPyvC5zbvTnh7Q/1kCqBkfBFzg3LrO2hZFRZmdn9pN22CWg6QVi2XSdqNfHIDZOIjK08H8AYZQ+Q6Oi7h5TQuxzT6U+E6k51GB+AYh2cMEbMNaB3+BlIUiekwk5r7EsGWpCMeifryMBZ4B2uq/37UV8Og/LfoDhnpYTrKbiR5ckfjRYmqB7z+EtHjwNth6c0c/CysZ257UOqot3URJRLiyWy+JzPyNT5Bflt+B4l9rnXEEkgJ3rQbMoz7x+sAAaZGLfSrOm5CQBKZHbc0Lacel14c8xO9O4PdpDRaV+5vB5KHkafAGR0QwQujPlSbaA/yYT1VcXDeebA71cpJauzXNTxYXyw8CQ1Sidr1WnK9LrZIh8JVGjINZr+kRQtnn6WDeR+FmlgHrIBsSrD6WPDi/POpsmcj+fZamt1IRypA00Cji6yC9Pj3nKYUOw37/A15MFOwRkUzGPuGOTadUuQA4L860t+pfGTCHX7WRw+FIs0UtOQDcOCbfxWviwDTcyqytiecd44sQgAwzzyd/gYGvTBIFiR7PGvwcSK8EwAogMGL7/bRl8dCcfduuQr93jUDmkwvrX8z38a4YG8bgR2C3RSNbmT1STLqjkiEY/CVvu/xTmvNgS39DjWwKFJ7g35Y2i0nVueZdEk8cJNG8vbCer7wZ2TXPymiet7L4jAidEY66TWpTBpgldJgGZqfeZ7VuwL0ozTHEGn2c4BDZwgEnOPYs7JOqNzPbpmfkS46lDq1Oa1yBdWYxWIeOGh9V2BAUme60nBeg1aJEqfPm1fsf8ZzA88dFepwVRkQJEdjobeQ6AAev1vD6AXk7cGL5pzL80ERq2l3XpYP0R+P4GwL9skEYY9EXydJpZU3B3iGaFRuclmSKx03LTH74h2H+vMSy8MyuE7mhAoPdcos0qj8dqMDfzYMws6bygj/vCNUR32DYL3tWYPVxwqZbvrjrhXu7vXuYLoMUcYxXwIOf/78P2ATPetkZ1oTKEmoDmZnRQ9WyqDt7LnK7cLYk0ux+1RxySdXhLxPz4dwghLjSDRRdgipHeYLD472ZDK1ccp379UOVUJk0yHn+ZO034dh8rNz8IApbw2cG4LNuf+5uzXMEjrQgLDLlb516X5w8fTnSV2YYKpIxXvWMVh+zeqVuHNF31sDwjMBtw6T9xElC8K4dQyw5Oa5BzIq3QVMZb1n16e2rTrG515San2WQ78kDyXyJXORQhh8RvjZsqitVV/5bsM/ru4dwF47ZiAUDAXWwUqAcQk5/5GkPtPXR8B9+vrh0t//qWsAuvqPbRfptWjjxtcWCrJwSzrY3ndyJwJngnesaGN9U3gVqBI5m+p/tbQ4Q3TSYUwsViFs0ZR5PwxMUMR8lqxjfidnuvDDTz/1R7GLedzAXy5k2JR7uuJoTktAQARoi2M8weI4HZHcs4ZQURLSqZ0c4lsvvAIKlA2fZZBHMBUCtCAjq4WR0SuXNwxCiSvV7om9eYgtekvH+TCdmmiV9rOZwkkXl4HCm75ikwccKTjX/h8LtA7NtAbFRv+yaDIoVA+942/lT5BqFdsV2ordLVtfuSWGrEtqIgb2P8yzq7Ayi4yg1s+EpPix9y+rH/Qi+23SjtYihSIuiujiLd7nle7fW53KW6JQrIlAJBlEEHgM5rSX1qvoEfwwdYxX+9m2tHuJ+MixucUr0h9Fj1WCxcp6/0p7EQUjr7VoMBwuFUSwEy7i9kephORthsOwIRs+j7LQqWq/xBtnoFYc8/1lUxexeiyat24EDROB4zTWwDqgt9ZtlIlOPrBn+H71wGytcFVwZ+9NytW+0bxjrXy52leoDcowCZuwDBjduqwl74v1+u0oisy7aD7d53PA5Z/E6UULTwFV9Q5qxeA2Th5G3UcePB2Rsx/o86Px12jL4eyaIFAu7BlgPpcrJliWM8UkElJoy+S/hvUpGZkYqzvGGqcWSC92NpQbzIsro6VqGGtnIEojMSGf0IMABeIhWKIfOy1pypU7zUwAJViPBU5L96sx3FOuvnoZdlz2PzXcOBdJsDdHOT75G9whzRmbkuroknVhMee+PUc8a+Gh3vWA/qrSjQgGspdtUVSmGhN/tU/3b+UELOXMXoSsfpwukmZi5n3sbxIfvMxUdyq/uX2frlwgeMSi8ENZNlEN9ylczqxx9DFcJdehNylJQIhDlQ62U0e82SREIqRAlwL7IfPFBT2g93OBLHd+xeT7lilba6L4JtZDgpwlDV2Xw0iEmau1eBfGMGrgIgzK6ZSkJRttdAZ++aZmY6cFM1brxifk4VSC4b/UdyXWEUiDdsXjjafa50SvnnS9aAFyUTkx/SEU8DJWwHZI+btJruKyMmmLtbTCq6gNKHQYFl18phPtTb00v5kgrOQEb933jKQBpb6UYKU8bDO1zVaRoDHi9bqm20G3gfJrYjFD0tTCqdB8RpPWQZFK12+WSg+qG56cYl4V0sIDD9dg3kPOgixEaC7dlWzBP3HfUZ58+7s161K2kLYH9r5eOn3xhY2M8gnSYV+nUeWS1oqunyGAdeXS0glYykfi+BoVofKSuujv3rSnfofPDoe0wPyVZONQMXfB7dtnu6PUp8jU4bKLj3xTrMTZj5hRkI9e3xdlb4LLloKSJdprXk+k5IoNp8+W6CpN67NfXUrWXt3Xn1smQ8yucJlBZunK6SH0iRcLkJ3F5/DPq4toIwQSnOj7ZD0lGVOpAzUTtNLMmjgENsrYg17OAXCNF93VaI7S0i6UZWsrn/oLh7NTnlTnRUxc1JkIapQdSTS2uNziaSoeS5EkEXHHu+bZ4n6Ts+bfPfqPUkb14g50iMX4PsAsdqC8AgfE/7t4Xzck/nrlBn2aadnntkHD84wsaxykhxq9znCE4VHDFIHBa3yLhBfNnLHQ9FUorNhvxfv1hy/ylJAewbBvjFymt99W8eRNkChkd0maaZsAZDhOmI8yQfKn7/3Er6cjopz5DmEVW6cTErlIetAi5zy0ooIn7Xf/OlPEiwHQgE8rq3TEPBeBn/qPGqyTgI9Xjywlc0Jv5pYYwMVlSNG/LtbhTqwGCio3jtvDuZE9f02EnSe8w3/vsVBZSYcqvxtZKQ9sQrKLHaYzjo8LzJ8HSq5l0ZtQMLMTA5qJvIuShZ6Hn9tOUDaUSz4stIuiI3fn9nTtbB/fWBXSIgji1Wu9hO9etBjZHlZpji5aN0rk48nK4KNqHGS6xMeKjI2SlSWoajB4iA8hIiuzfIAM1RmmqiwsrXEztVg2AAAAAAAAAAAAAAAAAAABQgUGycp") as Bytes or bytes([])
+  key = filled(42, 32)
+  len(signature) == 3309
+  not mldsa_is_signed(to_bytes("wiadomość 1182"), signature, mldsa_public_key(key))
+
+// Około jeden klucz na 10 tysięcy potrzebuje więcej niż 272 bajtów. Wyniki policzone w Pythonie (hashlib).
+test Losowanie małych liczb, gdy pierwsze 272 bajty nie wystarczą
+  to_hex(sha256(bytes(small(bytes([117, 123, 0, 0])).map(x => x + 4)))) == "b42f857ec318f8661a296d369391aa7a5ed74728c3efc78d77e5085206964c85"
+  to_hex(sha256(bytes(small(bytes([235, 194, 0, 0])).map(x => x + 4)))) == "3d08abec1012d16d75b7c47ee37465307ced4d8b33c9fdf231996df4da13c0f3"
+
+// 523776 to 2 * 261888. Liczby od 8118529 w górę norma liczy jako ujemne z częścią wysoką 0.
+test Podział liczby na części na brzegach przedziałów
+  split_w(0) == Split(high: 0, low: 0)
+  split_w(261888) == Split(high: 0, low: 261888)
+  split_w(261889) == Split(high: 1, low: 0 - 261887)
+  split_w(8118528) == Split(high: 15, low: 261888)
+  split_w(8118529) == Split(high: 0, low: 0 - 261888)
+  split_w(8380416) == Split(high: 0, low: 0 - 1)
+  split_w(0 - 1) == Split(high: 0, low: 0 - 1)
+  split_13(0) == Split(high: 0, low: 0)
+  split_13(4096) == Split(high: 0, low: 4096)
+  split_13(4097) == Split(high: 1, low: 0 - 4095)
+
+test Podpowiedź przy reszcie 0 zmniejsza część wysoką
+  ones = zeros().map(x => 1)
+  w = replace_at(replace_at(replace_at(zeros(), 1, 1), 2, 0 - 1), 3, 523776)
+  fixed = with_hint([ones, zeros(), ones, ones, ones, ones], [w, w, w, w, w, w])
+  slice(bytes(at(fixed, 0)), 0, 4) == bytes([15, 1, 15, 0])
+  slice(bytes(at(fixed, 1)), 0, 4) == bytes([0, 0, 0, 1])
+
+test Losowość zmienia podpis, a każdy jest dobry
+  a = sign(to_bytes("Umowa"), test_key(), random.token())
+  b = sign(to_bytes("Umowa"), test_key(), random.token())
+  a != b
+  is_signed(to_bytes("Umowa"), a, public_key(test_key()))
+  is_signed(to_bytes("Umowa"), b, public_key(test_key()))

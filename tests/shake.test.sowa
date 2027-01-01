@@ -1,0 +1,21 @@
+// Policzone w Pythonie (hashlib). Blok SHAKE128 ma 168 bajtów, a SHAKE256 136.
+
+fn shake128(data: Bytes, size: Int(value >= 1)) -> Bytes
+  example to_hex(shake128(to_bytes("abc"), 1)) == "58"
+  example to_hex(sha256(shake128(filled(97, 167), 500))) == "60c29b0b739bb1f9e32d6daa1964da490bdaa05cffba0d8bfa7c6daa17773d36"
+  example to_hex(sha256(shake128(filled(97, 168), 500))) == "edb9f7781a8a3b2dbbcc45d0d9c19a07b86c0bd2a4e149724c5b261c9b44f77f"
+  example to_hex(sha256(shake128(filled(97, 169), 500))) == "b717b0d7f8e39425e262e0bbafc383baef72c1806a0ceee12ffcd87b8f1f0476"
+  example to_hex(sha256(shake128(filled(97, 300), 500))) == "2db81307dcb11614b67ccebc28f09c55eb337e15d088cd363373e4a04b0bb35d"
+  example to_hex(sha256(shake128(bytes([]), 167))) == "8837410d1dea9b1a958889260a0b47a294cd8b327dca762a072b4f671f4afacf"
+  example to_hex(sha256(shake128(bytes([]), 168))) == "b162b569f72ca793ef913527809c6f13cae99b3430c6c134a69248b9237aed0f"
+  example to_hex(sha256(shake128(bytes([]), 169))) == "83b9e2d383537895a587d8a7bcf78de9d5eab8f9889e9e840a70cd0d82a2c4c8"
+
+fn shake256(data: Bytes, size: Int(value >= 1)) -> Bytes
+  example to_hex(shake256(to_bytes("abc"), 1)) == "48"
+  example to_hex(sha256(shake256(filled(97, 135), 500))) == "5812146c54b57319d23ccbc9df07894c786bc710ed56cb96aefce0ac01581f11"
+  example to_hex(sha256(shake256(filled(97, 136), 500))) == "622a6552e84bce2511d68d038635b6b3b176c03e3c54c4560dfdcdc9472ab8d6"
+  example to_hex(sha256(shake256(filled(97, 137), 500))) == "f0720706676a66f2360e00dd67ab62d51e2c5088eb2ab2495e8c915e9f335a2e"
+  example to_hex(sha256(shake256(filled(97, 300), 500))) == "fa56b27a7f767db9579fee90cf5b1b73e53e90d94e7c3cd12c37a1994e1d7006"
+  example to_hex(sha256(shake256(bytes([]), 135))) == "5b526b2878c4ab6e04dd274b71667cbdf7cb8bd5eb90ca73a54232eead207294"
+  example to_hex(sha256(shake256(bytes([]), 136))) == "db5d6a3201a48cdc3f8bfd939d5b35bea630b65279ab862ef1a27e0f5bd95e9b"
+  example to_hex(sha256(shake256(bytes([]), 137))) == "a1a582e50a5a8094c3bf7786a5921ee5e61921bd44809c9b87b0e41f09b3fc9d"

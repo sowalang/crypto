@@ -1,0 +1,492 @@
+// Wielomian to 256 liczb modulo 8380417, a wektor to lista wielomianów. Litery i nazwy są z normy FIPS 204.
+// Liczby zostają ujemne albo większe od 8380417, dopóki iloczyny mieszczą się w 2^53. Resztę liczy dopiero `centered`.
+
+type Split
+  desc Liczba podzielona na część wysoką i niską.
+  high: Int
+  low: Int
+
+type Keys
+  desc To, co powstaje z ziarna: klucz publiczny i części klucza prywatnego.
+  public: Bytes
+  matrix: List<List<Int>>
+  k: Bytes
+  s1: List<List<Int>>
+  s2: List<List<Int>>
+  t0: List<List<Int>>
+
+type Attempt
+  desc Gotowa próba podpisu.
+  z: List<List<Int>>
+  hint: Bytes
+
+type Failed = Rejected | BadHint
+
+fn mldsa_public_key(seed: PrivateKey) -> PublicKey
+  return expanded(seed, zetas()).public
+
+fn mldsa_sign(data: Bytes, seed: PrivateKey, rnd: Bytes(len(value) == 32)) -> Signature
+  z = zetas()
+  keys = expanded(seed, z)
+  return signature_of(message_hash(data, keys.public), keys, rnd, z)
+
+fn mldsa_is_signed(data: Bytes, signature: Bytes, key: PublicKey) -> Bool
+  return is_signature(message_hash(data, key), signature, key)
+
+// ML-DSA.Sign_internal od kroku 7. Próbuje, aż podpis niczego nie zdradza o kluczu, średnio 5 razy.
+fn signature_of(mu: Bytes, keys: Keys, rnd: Bytes, z: List<Int>) -> Signature
+  s1 = all_ntt(keys.s1, z)
+  s2 = all_ntt(keys.s2, z)
+  t0 = all_ntt(keys.t0, z)
+  mask_seed = shake256(keys.k + rnd + mu, 64)
+  var kappa = 0
+  while true
+    y = masks(mask_seed, kappa)
+    w = products(keys.matrix, all_ntt(y, z), z)
+    w1 = all_high(w)
+    c_hash = shake256(mu + packed_w1(w1), 48)
+    c = ntt(in_ball(c_hash), z)
+    match attempt(y, w, w1, scaled(c, s1, z), scaled(c, s2, z), scaled(c, t0, z))
+      Attempt a => return c_hash + packed_z(a.z) + a.hint
+      Rejected  => kappa = kappa + 5
+
+// ML-DSA.Verify_internal od kroku 8.
+fn is_signature(mu: Bytes, signature: Bytes, key: PublicKey) -> Bool
+  if len(signature) != 3309
+    return false
+  c_hash = slice(signature, 0, 48)
+  z = unpacked_20(signature, 48, 5)
+  if not all_below(z, 524092)
+    return false
+  hint = unpacked_hint(slice(signature, 3248, 3309)) as List<List<Int>> or return false
+  roots = zetas()
+  c = ntt(in_ball(c_hash), roots)
+  t1 = all_ntt(unpacked_t1(key), roots)
+  w = without(matrix_times(matrix(slice(key, 0, 32)), all_ntt(z, roots)), c, t1)
+  w1 = with_hint(hint, all_inverse(w, roots))
+  return same(c_hash, shake256(mu + packed_w1(w1), 48))
+
+// Norma dopisuje przed danymi 0 (czyste ML-DSA) i długość kontekstu, tu zawsze 0.
+fn message_hash(data: Bytes, key: Bytes) -> Bytes
+  return shake256(shake256(key, 64) + bytes([0, 0]) + data, 64)
+
+fn expanded(seed: PrivateKey, z: List<Int>) -> Keys
+  h = shake256(seed + bytes([6, 5]), 128)
+  rho = slice(h, 0, 32)
+  a = matrix(rho)
+  s1 = secrets(slice(h, 32, 96), 0, 5)
+  s2 = secrets(slice(h, 32, 96), 5, 11)
+  t = sums(products(a, all_ntt(s1, z), z), s2)
+  return Keys(public: rho + packed_t1(t), matrix: a, k: slice(h, 96, 128), s1: s1, s2: s2, t0: all_low_13(t))
+
+// Losowanie wielomianów
+
+// Macierz A: 6 wierszy po 5 wielomianów, od razu w postaci NTT.
+fn matrix(rho: Bytes) -> List<List<Int>>
+  var out = []
+  var i = 0
+  while i < 30
+    out = out + [uniform(rho + bytes([i % 5, i / 5]))]
+    i = i + 1
+  return out
+
+// RejNTTPoly: po 3 bajty na liczbę. 840 bajtów wystarcza prawie zawsze, a gdy nie, to bierze dłuższy wynik.
+fn uniform(seed: Bytes) -> List<Int>
+  var size = 840
+  while true
+    b = shake128(seed, size)
+    var out = []
+    var k = 0
+    while k < size && len(out) < 256
+      x = at(b, k) + shift_left(at(b, k + 1), 8) + shift_left(bit_and(at(b, k + 2), 127), 16)
+      if x < 8380417
+        out = out + [x]
+      k = k + 3
+    if len(out) == 256
+      return out
+    size = size + 168
+
+// Wielomiany od numeru `first` do `end`, bez `end`, z liczbami od -4 do 4. Numery 0-4 to s1, a 5-10 to s2.
+fn secrets(seed: Bytes, first: Int, end: Int) -> List<List<Int>>
+  var out = []
+  var i = first
+  while i < end
+    out = out + [small(seed + bytes([i, 0]))]
+    i = i + 1
+  return out
+
+// RejBoundedPoly: po pół bajtu na liczbę.
+fn small(seed: Bytes) -> List<Int>
+  var size = 272
+  while true
+    b = shake256(seed, size)
+    var out = []
+    var k = 0
+    while k < size * 2 && len(out) < 256
+      half = bit_and(shift_right(at(b, k / 2), k % 2 * 4), 15)
+      if half < 9
+        out = out + [4 - half]
+      k = k + 1
+    if len(out) == 256
+      return out
+    size = size + 136
+
+// ExpandMask: 5 wielomianów, które zasłaniają klucz w podpisie.
+fn masks(seed: Bytes, kappa: Int) -> List<List<Int>>
+  var out = []
+  var i = 0
+  while i < 5
+    n = kappa + i
+    out = out + [unpacked_poly_20(shake256(seed + bytes([n % 256, n / 256]), 640), 0)]
+    i = i + 1
+  return out
+
+// SampleInBall: 49 liczb to 1 albo -1, reszta to 0.
+fn in_ball(seed: Bytes) -> List<Int>
+  var size = 136
+  while true
+    b = shake256(seed, size)
+    var c = zeros()
+    var k = 8
+    var i = 207
+    while k < size && i < 256
+      j = at(b, k)
+      if j <= i
+        sign_bit = bit_and(shift_right(at(b, (i - 207) / 8), (i - 207) % 8), 1)
+        c = replace_at(c, i, at(c, j))
+        c = replace_at(c, j, 1 - 2 * sign_bit)
+        i = i + 1
+      k = k + 1
+    if i == 256
+      return c
+    size = size + 136
+
+// Działania na wielomianach
+
+fn zeros() -> List<Int>
+  var out = []
+  while len(out) < 256
+    out = out + [0]
+  return out
+
+// Reszta z dzielenia przez 8380417, przesunięta do przedziału od -4190208 do 4190208.
+fn centered(x: Int) -> Int
+  r = x % 8380417
+  if r > 4190208
+    return r - 8380417
+  if r < 0 - 4190208
+    return r + 8380417
+  return r
+
+// Reszta od 0 do 8380416.
+fn positive(x: Int) -> Int
+  r = x % 8380417
+  if r < 0
+    return r + 8380417
+  return r
+
+// Potęgi 1753 w kolejności, w jakiej bierze je NTT: wykładnik to numer z odwróconą kolejnością 8 bitów.
+fn zetas() -> List<Int>
+  var powers = []
+  var x = 1
+  while len(powers) < 256
+    powers = powers + [x]
+    x = centered(x * 1753)
+  var out = []
+  while len(out) < 256
+    var rest = len(out)
+    var reversed = 0
+    var bits = 0
+    while bits < 8
+      reversed = reversed * 2 + rest % 2
+      rest = rest / 2
+      bits = bits + 1
+    out = out + [at(powers, reversed)]
+  return out
+
+// Wynik ma wartość bezwzględną mniejszą niż 9 * 8380417, gdy wejście jest mniejsze niż 8380417.
+fn ntt(w: List<Int>, z: List<Int>) -> List<Int>
+  var a = w
+  var m = 0
+  var size = 128
+  while size >= 1
+    var start = 0
+    while start < 256
+      m = m + 1
+      zeta = at(z, m)
+      var j = start
+      while j < start + size
+        t = zeta * at(a, j + size) % 8380417
+        x = at(a, j)
+        a = replace_at(a, j + size, x - t)
+        a = replace_at(a, j, x + t)
+        j = j + 1
+      start = start + 2 * size
+    size = size / 2
+  return a
+
+// Odwrotność `ntt`. Wejście musi być mniejsze niż 8380417, a wynik jest w przedziale z `centered`.
+fn inverse_ntt(w: List<Int>, z: List<Int>) -> List<Int>
+  var a = w
+  var m = 256
+  var size = 1
+  while size < 256
+    var start = 0
+    while start < 256
+      m = m - 1
+      zeta = at(z, m)
+      var j = start
+      while j < start + size
+        x = at(a, j)
+        y = at(a, j + size)
+        a = replace_at(a, j, x + y)
+        a = replace_at(a, j + size, zeta * (y - x) % 8380417)
+        j = j + 1
+      start = start + 2 * size
+    size = size * 2
+  // -32736 to odwrotność 256 modulo 8380417.
+  var i = 0
+  while i < 256
+    a = replace_at(a, i, centered(at(a, i) * (0 - 32736)))
+    i = i + 1
+  return a
+
+fn all_ntt(v: List<List<Int>>, z: List<Int>) -> List<List<Int>>
+  return v.map(p => ntt(p, z))
+
+fn all_inverse(v: List<List<Int>>, z: List<Int>) -> List<List<Int>>
+  return v.map(p => inverse_ntt(p, z))
+
+// Macierz razy wektor, w postaci NTT.
+fn matrix_times(a: List<List<Int>>, v: List<List<Int>>) -> List<List<Int>>
+  var out = []
+  var row = 0
+  while row < 6
+    var sum = zeros()
+    var column = 0
+    while column < 5
+      p = at(a, row * 5 + column)
+      q = at(v, column)
+      var j = 0
+      while j < 256
+        sum = replace_at(sum, j, at(sum, j) + at(p, j) * at(q, j))
+        j = j + 1
+      column = column + 1
+    out = out + [sum.map(x => x % 8380417)]
+    row = row + 1
+  return out
+
+fn products(a: List<List<Int>>, v: List<List<Int>>, z: List<Int>) -> List<List<Int>>
+  return all_inverse(matrix_times(a, v), z)
+
+// Jeden wielomian c razy każdy z wektora v. Oba są w postaci NTT, a wynik już nie.
+fn scaled(c: List<Int>, v: List<List<Int>>, z: List<Int>) -> List<List<Int>>
+  var out = []
+  for p in v
+    var q = []
+    while len(q) < 256
+      q = q + [at(c, len(q)) * at(p, len(q)) % 8380417]
+    out = out + [inverse_ntt(q, z)]
+  return out
+
+// w - c * v, w postaci NTT.
+fn without(w: List<List<Int>>, c: List<Int>, v: List<List<Int>>) -> List<List<Int>>
+  var out = []
+  while len(out) < len(w)
+    p = at(w, len(out))
+    q = at(v, len(out))
+    var r = []
+    while len(r) < 256
+      r = r + [(at(p, len(r)) - at(c, len(r)) * at(q, len(r)) % 8380417) % 8380417]
+    out = out + [r]
+  return out
+
+fn sums(a: List<List<Int>>, b: List<List<Int>>) -> List<List<Int>>
+  var out = []
+  while len(out) < len(a)
+    p = at(a, len(out))
+    q = at(b, len(out))
+    var r = []
+    while len(r) < 256
+      r = r + [centered(at(p, len(r)) + at(q, len(r)))]
+    out = out + [r]
+  return out
+
+fn all_below(v: List<List<Int>>, limit: Int) -> Bool
+  var ok = true
+  for p in v
+    for x in p
+      if abs(x) >= limit
+        ok = false
+  return ok
+
+// Zaokrąglanie
+
+// Decompose: x = high * 523776 + low. Dzielenie przez 523776 to mnożenie i przesunięcie, więc czas nie zależy od x.
+fn split_w(x: Int) -> Split
+  r = positive(x)
+  high = bit_and(shift_right(shift_right(r + 127, 7) * 1025 + 2097152, 22), 15)
+  low = r - high * 523776
+  if low > 4190208
+    return Split(high: high, low: low - 8380417)
+  return Split(high: high, low: low)
+
+fn all_high(v: List<List<Int>>) -> List<List<Int>>
+  return v.map(p => p.map(x => split_w(x).high))
+
+// Power2Round: x = high * 8192 + low.
+fn split_13(x: Int) -> Split
+  r = positive(x)
+  high = shift_right(r + 4095, 13)
+  return Split(high: high, low: r - high * 8192)
+
+fn all_low_13(v: List<List<Int>>) -> List<List<Int>>
+  return v.map(p => p.map(x => split_13(x).low))
+
+// Liczy z i podpowiedź. Odrzuca próbę, z której dałoby się coś wyczytać o kluczu.
+fn attempt(y: List<List<Int>>, w: List<List<Int>>, w1: List<List<Int>>, cs1: List<List<Int>>, cs2: List<List<Int>>, ct0: List<List<Int>>) -> Attempt | Rejected
+  z = sums(y, cs1)
+  if not all_below(z, 524092) || not all_below(ct0, 261888)
+    return Rejected
+  var places = []
+  var ends = []
+  var i = 0
+  while i < 6
+    wi = at(w, i)
+    highs = at(w1, i)
+    si = at(cs2, i)
+    ti = at(ct0, i)
+    var j = 0
+    while j < 256
+      r = at(wi, j) - at(si, j)
+      if abs(split_w(r).low) >= 261692
+        return Rejected
+      if split_w(r + at(ti, j)).high != at(highs, j)
+        places = places + [j]
+      j = j + 1
+    ends = ends + [len(places)]
+    i = i + 1
+  if len(places) > 55
+    return Rejected
+  return Attempt(z: z, hint: packed_hint(places, ends))
+
+// UseHint: poprawia części wysokie tam, gdzie podpowiedź ma 1.
+fn with_hint(hint: List<List<Int>>, w: List<List<Int>>) -> List<List<Int>>
+  var out = []
+  while len(out) < 6
+    h = at(hint, len(out))
+    p = at(w, len(out))
+    var r = []
+    while len(r) < 256
+      s = split_w(at(p, len(r)))
+      if at(h, len(r)) == 0
+        r = r + [s.high]
+      else if s.low > 0
+        r = r + [(s.high + 1) % 16]
+      else
+        r = r + [(s.high + 15) % 16]
+    out = out + [r]
+  return out
+
+// Zapis w bajtach
+
+// 4 liczby po 10 bitów w 5 bajtach.
+fn packed_t1(t: List<List<Int>>) -> Bytes
+  var out = []
+  for p in t
+    var i = 0
+    while i < 256
+      a = split_13(at(p, i)).high
+      b = split_13(at(p, i + 1)).high
+      c = split_13(at(p, i + 2)).high
+      d = split_13(at(p, i + 3)).high
+      out = out + [a % 256, a / 256 + b % 64 * 4, b / 64 + c % 16 * 16, c / 16 + d % 4 * 64, d / 4]
+      i = i + 4
+  return bytes(out)
+
+// t1 z klucza publicznego, od razu razy 8192.
+fn unpacked_t1(key: PublicKey) -> List<List<Int>>
+  var out = []
+  var k = 32
+  while len(out) < 6
+    var p = []
+    while len(p) < 256
+      b0 = at(key, k)
+      b1 = at(key, k + 1)
+      b2 = at(key, k + 2)
+      b3 = at(key, k + 3)
+      b4 = at(key, k + 4)
+      p = p + [(b0 + b1 % 4 * 256) * 8192, (b1 / 4 + b2 % 16 * 64) * 8192, (b2 / 16 + b3 % 64 * 16) * 8192, (b3 / 64 + b4 * 4) * 8192]
+      k = k + 5
+    out = out + [p]
+  return out
+
+// 2 liczby po 20 bitów w 5 bajtach. Zapisane jest 524288 - x.
+fn packed_z(z: List<List<Int>>) -> Bytes
+  var out = []
+  for p in z
+    var i = 0
+    while i < 256
+      a = 524288 - at(p, i)
+      b = 524288 - at(p, i + 1)
+      out = out + [a % 256, a / 256 % 256, a / 65536 + b % 16 * 16, b / 16 % 256, b / 4096]
+      i = i + 2
+  return bytes(out)
+
+fn unpacked_poly_20(b: Bytes, from: Int) -> List<Int>
+  var p = []
+  var k = from
+  while len(p) < 256
+    middle = at(b, k + 2)
+    p = p + [
+      524288 - (at(b, k) + at(b, k + 1) * 256 + middle % 16 * 65536),
+      524288 - (middle / 16 + at(b, k + 3) * 16 + at(b, k + 4) * 4096),
+    ]
+    k = k + 5
+  return p
+
+fn unpacked_20(b: Bytes, from: Int, count: Int) -> List<List<Int>>
+  var out = []
+  while len(out) < count
+    out = out + [unpacked_poly_20(b, from + len(out) * 640)]
+  return out
+
+// 2 liczby po 4 bity w bajcie.
+fn packed_w1(w1: List<List<Int>>) -> Bytes
+  var out = []
+  for p in w1
+    var i = 0
+    while i < 256
+      out = out + [at(p, i) + at(p, i + 1) * 16]
+      i = i + 2
+  return bytes(out)
+
+// HintBitPack: miejsca z jedynkami dopełnione zerami do 55, a po nich 6 liczb z `ends`.
+fn packed_hint(places: List<Int>, ends: List<Int>) -> Bytes
+  var out = places
+  while len(out) < 55
+    out = out + [0]
+  return bytes(out + ends)
+
+// HintBitUnpack: 55 miejsc z jedynkami i 6 liczb, które mówią, gdzie kończą się miejsca kolejnych wielomianów.
+// Ta sama podpowiedź da się zapisać tylko w jeden sposób, a każdy inny to zły podpis.
+fn unpacked_hint(b: Bytes) -> List<List<Int>> | BadHint
+  var out = []
+  var index = 0
+  while len(out) < 6
+    end = at(b, 55 + len(out))
+    if end < index || end > 55
+      return BadHint
+    first = index
+    var h = zeros()
+    while index < end
+      if index > first && at(b, index - 1) >= at(b, index)
+        return BadHint
+      h = replace_at(h, at(b, index), 1)
+      index = index + 1
+    out = out + [h]
+  while index < 55
+    if at(b, index) != 0
+      return BadHint
+    index = index + 1
+  return out

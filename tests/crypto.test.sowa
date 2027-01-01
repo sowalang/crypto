@@ -1,0 +1,156 @@
+// Wektory z FIPS 180-4, RFC 4231 i RFC 7914. Długości wokół 56 i 64 bajtów policzone w Pythonie (hashlib).
+
+fn sha256(data: Bytes) -> Bytes(len(value) == 32)
+  example to_hex(sha256(bytes([]))) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  example to_hex(sha256(to_bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))) == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+  example to_hex(sha256(filled(97, 55))) == "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318"
+  example to_hex(sha256(filled(97, 56))) == "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a"
+  example to_hex(sha256(filled(97, 63))) == "7d3e74a05d7db15bce4ad9ec0658ea98e3f06eeecf16b4c6fff2da457ddc2f34"
+  example to_hex(sha256(filled(97, 64))) == "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb"
+  example to_hex(sha256(filled(97, 65))) == "635361c48bb9eab14198e76ea8ab7f1a41685d6ad62aa9146d301d4f17eb0ae0"
+  example to_hex(sha256(filled(97, 119))) == "31eba51c313a5c08226adf18d4a359cfdfd8d2e816b13f4af952f7ea6584dcfb"
+  example to_hex(sha256(filled(97, 120))) == "2f3d335432c70b580af0e8e1b3674a7c020d683aa5f73aaaedfdc55af904c21c"
+  example to_hex(sha256(filled(97, 1000))) == "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3"
+
+fn hmac(data: Bytes, key: HmacKey) -> Bytes(len(value) == 32)
+  example to_hex(hmac(filled(221, 50), filled(170, 20))) == "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"
+  example to_hex(hmac(to_bytes("Test Using Larger Than Block-Size Key - Hash Key First"), filled(170, 131))) == "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
+  example to_hex(hmac(bytes([]), filled(1, 16))) == "93102fc7af9d9b283f84956ba3dc076b9a93de9dfd82a175d1c205ff13ceb31b"
+  example to_hex(hmac(bytes([]), filled(1, 64))) == "11581ebc1f05ecefdee13d63845c1a43b219a7bc8e0e90d3396baeb2a55677d7"
+  example to_hex(hmac(bytes([]), filled(1, 65))) == "64fe4bbddcb2a92f94cfea8110bd7ca1aaf32e8093d49fa604534abd7cb2a3ae"
+
+fn same(a: Bytes, b: Bytes) -> Bool
+  example same(bytes([]), bytes([]))
+  example not same(bytes([]), bytes([0]))
+  example not same(bytes([1, 2, 3]), bytes([1, 2]))
+  example not same(bytes([0, 2, 3]), bytes([1, 2, 3]))
+  example not same(bytes([1, 0, 3]), bytes([1, 2, 3]))
+  example not same(bytes([1, 2, 3]), bytes([1, 2, 131]))
+
+fn pbkdf2(password: Bytes, salt: Bytes, rounds: Int(value >= 1)) -> Bytes(len(value) == 32)
+  example to_hex(pbkdf2(to_bytes("password"), to_bytes("salt"), 1)) == "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+  example to_hex(pbkdf2(to_bytes("password"), to_bytes("salt"), 4096)) == "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a"
+  example to_hex(pbkdf2(filled(112, 65), filled(115, 70), 3)) == "535a4575dc593902e8a664f0a656c6575bba9ff7c73d9d9c7ca4565edbaf174d"
+
+fn new_key(random: TwoTokens) -> PrivateKey
+  example new_key("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == sha256(filled(97, 64))
+  example new_key(random.token() + random.token()) != new_key(random.token() + random.token())
+
+// Wektory z RFC 4648, rozdział 10.
+
+fn base64(data: Bytes) -> String
+  example base64(to_bytes("")) == ""
+  example base64(to_bytes("f")) == "Zg=="
+  example base64(to_bytes("fo")) == "Zm8="
+  example base64(to_bytes("foo")) == "Zm9v"
+  example base64(to_bytes("foob")) == "Zm9vYg=="
+  example base64(to_bytes("fooba")) == "Zm9vYmE="
+  example base64(to_bytes("foobar")) == "Zm9vYmFy"
+
+fn from_base64(text: String) -> Bytes | NotBase64
+  example from_base64("") == bytes([])
+  example from_base64("Zm9vYmE=") == to_bytes("fooba")
+  example from_base64("+/+/") == bytes([251, 255, 191])
+  example from_base64("Zm9vYmE") == NotBase64
+  example from_base64("Zm9vYmF=") == NotBase64
+  example from_base64("Zm9vYh==") == NotBase64
+  example from_base64("Zg=") == NotBase64
+  example from_base64("Zg===") == NotBase64
+  example from_base64("=") == NotBase64
+  example from_base64("====") == NotBase64
+  example from_base64("Z===") == NotBase64
+  example from_base64("Zg==Zg==") == NotBase64
+  example from_base64("Zm=v") == NotBase64
+  example from_base64("Zm9v\n") == NotBase64
+  example from_base64("Zm 9v") == NotBase64
+  example from_base64("-_-_") == NotBase64
+  example from_base64("Zażó") == NotBase64
+
+fn base64url(data: Bytes) -> String
+  example base64url(bytes([])) == ""
+  example base64url(to_bytes("f")) == "Zg"
+  example base64url(to_bytes("fo")) == "Zm8"
+  example base64url(bytes([251, 255, 191])) == "-_-_"
+
+fn from_base64url(text: String) -> Bytes | NotBase64
+  example from_base64url("") == bytes([])
+  example from_base64url("Zg") == to_bytes("f")
+  example from_base64url("Zm8") == to_bytes("fo")
+  example from_base64url("Z") == NotBase64
+  example from_base64url("A") == NotBase64
+  example from_base64url("AAAAA") == NotBase64
+  example from_base64url("Zm9vY") == NotBase64
+  example from_base64url("Zh") == NotBase64
+  example from_base64url("Zm9") == NotBase64
+  example from_base64url("+/+/") == NotBase64
+  example from_base64url("Zm8=") == NotBase64
+  example from_base64url("Zm9v\n") == NotBase64
+  example from_base64url("Zażó") == NotBase64
+
+// `forged` robi token z poprawnym podpisem, więc o odmowie decyduje tu tylko jego treść.
+
+fn read_shared_jwt(token: String, key: SharedKey, audience: String, now: Int) -> String | JwtError
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == "{\"aud\":\"sklep\",\"exp\":1800000000}"
+  example read_shared_jwt(forged("{\"typ\":\"JWT\",\"alg\":\"HS256\",\"kid\":\"1\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == "{\"aud\":\"sklep\",\"exp\":1800000000}"
+  // Algorytm i `crit`.
+  example read_shared_jwt(forged("{\"alg\":\"none\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"hs256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS512\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"ML-DSA-65\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("[]", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\",\"crit\":[\"exp\"]}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\",\"crit\":[]}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\",\"crit\":\"exp\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  // Odbiorca.
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":[\"bank\",\"sklep\"],\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == "{\"aud\":[\"bank\",\"sklep\"],\"exp\":1800000000}"
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":[\"bank\"],\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":[],\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep2\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"\",\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":5,\"exp\":1800000000}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"bank\",\"exp\":1}"), test_key(), "sklep", 1799999999) == BadJwt
+  // Termin.
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\"}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":\"1800000000\"}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":null}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":99999999999999999999}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1e999}"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), test_key(), "sklep", 1800000001) == ExpiredJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":-1}"), test_key(), "sklep", 0) == ExpiredJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000,\"nbf\":1700000000}"), test_key(), "sklep", 1700000000) == "{\"aud\":\"sklep\",\"exp\":1800000000,\"nbf\":1700000000}"
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000,\"nbf\":1700000000}"), test_key(), "sklep", 1699999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000,\"nbf\":\"1\"}"), test_key(), "sklep", 1799999999) == BadJwt
+  // Claims, które nie są obiektem JSON.
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", ""), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "[]"), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "\"sklep\""), test_key(), "sklep", 1799999999) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000"), test_key(), "sklep", 1799999999) == BadJwt
+  // Zły zapis tokenu.
+  example read_shared_jwt("", test_key(), "sklep", 0) == BadJwt
+  example read_shared_jwt(".", test_key(), "sklep", 0) == BadJwt
+  example read_shared_jwt("..", test_key(), "sklep", 0) == BadJwt
+  example read_shared_jwt("...", test_key(), "sklep", 0) == BadJwt
+  example read_shared_jwt("a.b.c", test_key(), "sklep", 0) == BadJwt
+  example read_shared_jwt("ą.ę.ó", test_key(), "sklep", 0) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}") + ".", test_key(), "sklep", 0) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}") + "=", test_key(), "sklep", 0) == BadJwt
+  example read_shared_jwt(forged("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), sha256(to_bytes("inny")), "sklep", 0) == BadJwt
+
+fn shared_jwt(claims: String, key: SharedKey) -> String | BadClaims
+  example shared_jwt("{\"aud\":\"sklep\"}", test_key()) == BadClaims
+  example shared_jwt("{\"aud\":5,\"exp\":1}", test_key()) == BadClaims
+  example shared_jwt("{\"aud\":\"sklep\",\"exp\":\"1\"}", test_key()) == BadClaims
+  example shared_jwt("", test_key()) == BadClaims
+
+fn read_public_jwt(token: String, key: PublicKey, audience: String, now: Int) -> String | JwtError
+  example read_public_jwt(forged_public("{\"alg\":\"ML-DSA-65\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), public_key(test_key()), "sklep", 1799999999) == "{\"aud\":\"sklep\",\"exp\":1800000000}"
+  example read_public_jwt(forged_public("{\"alg\":\"ML-DSA-65\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), public_key(test_key()), "sklep", 1800000000) == ExpiredJwt
+  example read_public_jwt(forged_public("{\"alg\":\"ML-DSA-65\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), public_key(test_key()), "bank", 1799999999) == BadJwt
+  example read_public_jwt(forged_public("{\"alg\":\"none\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), public_key(test_key()), "sklep", 1799999999) == BadJwt
+  example read_public_jwt(forged_public("{\"alg\":\"HS256\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), public_key(test_key()), "sklep", 1799999999) == BadJwt
+  example read_public_jwt(forged_public("{\"alg\":\"ML-DSA-44\"}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), public_key(test_key()), "sklep", 1799999999) == BadJwt
+  example read_public_jwt(forged_public("{\"alg\":\"ML-DSA-65\",\"crit\":[\"exp\"]}", "{\"aud\":\"sklep\",\"exp\":1800000000}"), public_key(test_key()), "sklep", 1799999999) == BadJwt
+  example read_public_jwt(forged_public("{\"alg\":\"ML-DSA-65\"}", "{\"aud\":\"sklep\"}"), public_key(test_key()), "sklep", 1799999999) == BadJwt
