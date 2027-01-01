@@ -1,4 +1,4 @@
-desc SHA-256, HMAC, base64, podpisy odporne na komputery kwantowe (ML-DSA-65) i tokeny JWT.
+desc SHA-256, HMAC, base64, podpisy odporne na komputery kwantowe (ML-DSA-65), tokeny JWT i sprawdzanie haseł bcrypt z baz innych aplikacji.
 
 type HmacKey    = Bytes(len(value) >= 16)
 type SharedKey  = Bytes(len(value) >= 32)

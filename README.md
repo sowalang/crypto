@@ -1,6 +1,6 @@
 # crypto
 
-Biblioteka w języku [Sowa](https://github.com/sowalang/sowa): SHA-256, HMAC, base64, podpisy i tokeny JWT. Ma tylko algorytmy, które według dzisiejszej wiedzy oprą się komputerom kwantowym.
+Biblioteka w języku [Sowa](https://github.com/sowalang/sowa): SHA-256, HMAC, base64, podpisy i tokeny JWT. Ma tylko algorytmy, które według dzisiejszej wiedzy oprą się komputerom kwantowym. Sprawdza też hasła bcrypt z baz innych aplikacji.
 
 **Wersje 0.x są próbne.** Funkcje i typy mogą się zmienić w każdej wersji. Kod zgadza się z oficjalnymi wektorami testowymi, ale nie przeszedł niezależnego audytu.
 
@@ -68,8 +68,28 @@ Wszystkie funkcje opisuje [src/crypto.sowa](src/crypto.sowa).
 | skrót pliku albo tekstu | `sha256` |
 | bajty jako tekst | `base64`, a do adresów `base64url` |
 | klucz z hasła, gdy wymaga tego protokół | `pbkdf2` |
+| sprawdzić hasło z bazy innej aplikacji | `bcrypt_matches` |
 
 Hasła użytkowników zapisuj przez wbudowane `password_hash`, a nie przez `sha256`.
+
+### Hasła z bazy innej aplikacji
+
+Rails (`has_secure_password`), PHP i wiele innych programów zapisuje hasła jako `$2a$12$…`, `$2b$12$…` albo `$2y$12$…`. To bcrypt. `bcrypt_matches` sprawdza takie hasło, więc ludzie logują się po staremu:
+
+```
+fn can_log_in(email: String, password: String, db: Db, threads: Threads) -> Bool
+  // Gdy nie ma konta, liczy się ten skrót. Nikt nie zna hasła do niego.
+  hash = stored_hash(email, db) as String or "$2a$12$TCKRIjXxXYrKDlX1nMZsVusvtDFD.Ryc/q2PlO3y4DFwrDu/sfig2"
+  return at(threads.map([hash], h => crypto.bcrypt_matches(password, h)), 0)
+```
+
+`stored_hash` to twoja funkcja, która czyta skrót z bazy.
+
+- **Licz przez `threads.map`.** Koszt 12 to ok. 0,3 s, a serwer obsługuje w tym czasie inne zapytania. Działa to tylko w programie z `sowa build`. `sowa run` liczy na miejscu i wtedy pozostałe zapytania czekają.
+- **Gdy nie ma konta, podaj stały skrót o takim samym koszcie jak w bazie**, a nie pusty tekst. Dla pustego tekstu odpowiedź przychodzi od razu, więc po jej czasie widać, które konta istnieją.
+- **Każdy następny koszt podwaja czas.** Koszt powyżej 14 (ok. 1,1 s) daje `false`, żeby jeden wiersz w bazie nie zajął rdzenia na długo.
+- **Liczą się pierwsze 72 bajty hasła**, tak jak w innych programach z bcrypt. Polska litera ze znakiem to 2 bajty.
+- **Nowe hasła zapisuj przez `password_hash`.** Biblioteka nie tworzy skrótów bcrypt. Gdy stara aplikacja już nie działa, możesz po udanym logowaniu od razu zapisać hasło na nowo. Dopóki działa, nie rób tego, bo ona nowego zapisu nie przeczyta.
 
 ## Dlaczego te algorytmy
 
@@ -77,6 +97,7 @@ Duży komputer kwantowy złamie RSA i krzywe eliptyczne, czyli większość dzis
 
 - **SHA-256 i HMAC-SHA-256** z kluczem od 16 bajtów, a w JWT od 32. NIST nadal je dopuszcza, bez daty końcowej.
 - **ML-DSA-65** ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) do podpisów. Ten zestaw parametrów NIST zaleca jako domyślny. W JWT zapis jest zgodny z [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964).
+- **bcrypt** tylko do sprawdzania haseł, które już są w bazie. [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) zaleca go tylko w starych systemach.
 
 Algorytm wybiera funkcja, którą wołasz, a nie token. Token z innym algorytmem w nagłówku, także `none`, daje `BadJwt`.
 
@@ -96,6 +117,7 @@ Algorytm wybiera funkcja, którą wołasz, a nie token. Token z innym algorytmem
 - Wyboru klucza po `kid` i kluczy w formacie JWK.
 - Szyfrowania i uzgadniania kluczy (ML-KEM).
 - SHA-384, SHA-512 i ML-DSA-87.
+- Tworzenia skrótów bcrypt i sprawdzania starego zapisu `$2x$`.
 
 ## Zmiany w bibliotece
 
