@@ -1,0 +1,7 @@
+# Biblioteka: projekt bez main. Publiczne jest to, co stoi w src/crypto.sowa.
+[project]
+name = "crypto"
+
+# Stałe losowe klucze dla przykładów i testów biblioteki.
+[resources.test]
+random = { type = "Random", seed = 1 }

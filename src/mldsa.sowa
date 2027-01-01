@@ -1,0 +1,10 @@
+desc ML-DSA-65 z normy FIPS 204: podpisy odporne na komputery kwantowe. Nazwy i kolejność kroków są jak w normie.
+
+fn mldsa_public_key(seed: PrivateKey) -> PublicKey
+  desc ML-DSA.KeyGen. `seed` to 32 losowe bajty, z których powstaje cała para kluczy.
+
+fn mldsa_sign(data: Bytes, seed: PrivateKey, rnd: Bytes(len(value) == 32)) -> Signature
+  desc ML-DSA.Sign z pustym kontekstem. `rnd` utrudnia podsłuchanie klucza, a podpis jest bezpieczny także bez niego.
+
+fn mldsa_is_signed(data: Bytes, signature: Bytes, key: PublicKey) -> Bool
+  desc ML-DSA.Verify z pustym kontekstem.

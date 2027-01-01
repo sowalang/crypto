@@ -1,0 +1,22 @@
+test Kto zna klucz publiczny, nie podrobi nim tokenu
+  key = public_key(test_key())
+  for alg in ["HS256", "ML-DSA-65"]
+    text = base64url(to_bytes("{\"alg\":\"" + alg + "\"}")) + "." + base64url(to_bytes("{\"aud\":\"sklep\",\"exp\":1800000000}"))
+    read_public_jwt(text + "." + base64url(hmac(to_bytes(text), key)), key, "sklep", 0) == BadJwt
+    read_public_jwt(text + ".", key, "sklep", 0) == BadJwt
+
+test Zmienione claims nie pasują do podpisu
+  token = shared_jwt("{\"aud\":\"sklep\",\"exp\":1800000000}", test_key()) as String or ""
+  other = base64url(to_bytes("{\"aud\":\"sklep\",\"exp\":1900000000}"))
+  match split(token, ".")
+    [header, claims, signature] =>
+      read_shared_jwt(header + "." + claims + "." + signature, test_key(), "sklep", 0) == "{\"aud\":\"sklep\",\"exp\":1800000000}"
+      read_shared_jwt(header + "." + other + "." + signature, test_key(), "sklep", 0) == BadJwt
+    _ => false
+
+test Token z kluczem prywatnym sprawdza tylko jego klucz publiczny
+  token = public_jwt("{\"aud\":\"sklep\",\"exp\":1800000000}", test_key(), random.token()) as String or ""
+  len(token) > 4400
+  read_public_jwt(token, public_key(test_key()), "sklep", 0) == "{\"aud\":\"sklep\",\"exp\":1800000000}"
+  read_public_jwt(token, public_key(sha256(to_bytes("inny"))), "sklep", 0) == BadJwt
+  read_shared_jwt(token, test_key(), "sklep", 0) == BadJwt

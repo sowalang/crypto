@@ -1,3 +1,116 @@
 # crypto
 
-Biblioteka w języku [Sowa](https://github.com/sowalang/sowa): SHA-256, HMAC, base64, podpisy odporne na komputery kwantowe i tokeny JWT. Pierwsza wersja jest w przygotowaniu.
+Biblioteka w języku [Sowa](https://github.com/sowalang/sowa): SHA-256, HMAC, base64, podpisy i tokeny JWT. Ma tylko algorytmy, które według dzisiejszej wiedzy oprą się komputerom kwantowym.
+
+**Wersje 0.x są próbne.** Funkcje i typy mogą się zmienić w każdej wersji. Kod zgadza się z oficjalnymi wektorami testowymi, ale nie przeszedł niezależnego audytu.
+
+```sh
+sowa add https://github.com/sowalang/crypto
+```
+
+## Jak użyć
+
+Strona wydaje token po zalogowaniu i potem sama go sprawdza. Wystarczy do tego jeden klucz, 32 losowe bajty w pliku poza gitem:
+
+```sh
+openssl rand 32 > keys/jwt.key
+```
+
+```toml
+[resources]
+keys = { type = "Files", dir = "keys" }
+clock = { type = "Clock" }
+```
+
+Program czyta klucz na początku, a zły albo brakujący plik od razu go kończy:
+
+```
+key = keys.read_bytes("jwt.key") as crypto.SharedKey or return terminal.exit(1)
+```
+
+Rekord z danymi tokenu musi mieć `aud`, czyli dla kogo jest token, i `exp`, czyli do kiedy jest ważny:
+
+```
+type Session
+  aud: String
+  exp: Int
+  sub: String
+
+fn session_token(login: String, key: crypto.SharedKey, clock: Clock) -> String | crypto.BadClaims
+  return crypto.shared_jwt(to_json(Session(aud: "sklep", exp: seconds(clock.now()) + 3600, sub: login)), key)
+
+fn who(token: String, key: crypto.SharedKey, clock: Clock) -> String | crypto.JwtError
+  claims = try crypto.read_shared_jwt(token, key, "sklep", seconds(clock.now()))
+  session = claims as Session or return crypto.BadJwt
+  return session.sub
+```
+
+Czas w tokenie to sekundy od początku 1970 roku w UTC. `clock.now()` daje datę i godzinę w strefie komputera, więc uruchom program z `TZ=UTC` i przelicz ją:
+
+```
+// Lata liczone od marca, bo dzień przestępny wypada wtedy na końcu roku.
+fn seconds(t: DateTime) -> Int
+  month = (t.month + 9) % 12
+  year = t.year - month / 10
+  days = year * 365 + year / 4 - year / 100 + year / 400 + (month * 306 + 5) / 10 + t.day - 719469
+  return ((days * 24 + t.hour) * 60 + t.minute) * 60 + t.second
+```
+
+Wszystkie funkcje opisuje [src/crypto.sowa](src/crypto.sowa).
+
+| Chcę | Funkcja |
+|---|---|
+| token, który wydaje i sprawdza ten sam program | `shared_jwt`, `read_shared_jwt` |
+| token, który sprawdzają inne programy | `public_jwt`, `read_public_jwt` |
+| podpisać dane, żeby każdy mógł to sprawdzić | `sign`, `is_signed` |
+| sprawdzić, że dane przysłał ktoś z tym samym kluczem, np. webhook | `hmac`, a wynik porównać przez `same` |
+| nowy klucz i klucz publiczny do niego | `new_key`, `public_key` |
+| skrót pliku albo tekstu | `sha256` |
+| bajty jako tekst | `base64`, a do adresów `base64url` |
+| klucz z hasła, gdy wymaga tego protokół | `pbkdf2` |
+
+Hasła użytkowników zapisuj przez wbudowane `password_hash`, a nie przez `sha256`.
+
+## Dlaczego te algorytmy
+
+Duży komputer kwantowy złamie RSA i krzywe eliptyczne, czyli większość dzisiejszych podpisów. [NIST](https://csrc.nist.gov/projects/crypto-transitions/timelines) uznał P-256 i Ed25519 za przestarzałe, a po 2027 roku nie dopuszcza nowych podpisów tymi krzywymi. Dlatego biblioteka ma tylko:
+
+- **SHA-256 i HMAC-SHA-256** z kluczem od 16 bajtów, a w JWT od 32. NIST nadal je dopuszcza, bez daty końcowej.
+- **ML-DSA-65** ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) do podpisów. Ten zestaw parametrów NIST zaleca jako domyślny. W JWT zapis jest zgodny z [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964).
+
+Algorytm wybiera funkcja, którą wołasz, a nie token. Token z innym algorytmem w nagłówku, także `none`, daje `BadJwt`.
+
+## Co warto wiedzieć
+
+- **Podpis ML-DSA-65 ma 3309 bajtów**, a token z nim ponad 4400 znaków, więc nie zmieści się w ciasteczku. Gdy token wydaje i sprawdza jeden program, użyj `shared_jwt`.
+- **Kto ma klucz do `shared_jwt`, ten może wydać dowolny token.** Nie dawaj go programom, które mają tokeny tylko sprawdzać. Dla nich jest `public_jwt`.
+- **Tokenu nie da się odwołać przed terminem.** Ustaw krótki `exp` albo trzymaj sesje w bazie, jak [soweb-accounts](https://github.com/sowalang/soweb-accounts).
+- **Dane w tokenie są jawne.** Podpis chroni je przed zmianą, a nie przed odczytaniem.
+- **Zegary muszą być zgodne.** Token przestaje działać dokładnie w sekundzie `exp`. Biblioteka nie dolicza zapasu.
+- **Losowość podaje aplikacja**, bo biblioteka nie ma do niej dostępu. `new_key` bierze `random.token() + random.token()`, a `sign` i `public_jwt` jeden `random.token()`. Przy `new_key` `sowa check` pokaże uwagę, że nie wiadomo, czy tekst pasuje, bo kompilator nie zna jeszcze długości `random.token()`.
+- **Czas podpisywania może zależeć od klucza prywatnego.** Sowa nie gwarantuje, że te same działania trwają zawsze tyle samo. Nie podpisuj na komputerze, na którym ktoś obcy może uruchamiać swoje programy i dokładnie mierzyć czas.
+
+## Czego nie ma
+
+- **RS256, ES256 i EdDSA**, więc biblioteka nie sprawdzi tokenów z logowania przez Google ani z innych usług, które podpisują w ten sposób.
+- Wyboru klucza po `kid` i kluczy w formacie JWK.
+- Szyfrowania i uzgadniania kluczy (ML-KEM).
+- SHA-384, SHA-512 i ML-DSA-87.
+
+## Zmiany w bibliotece
+
+```sh
+sowa check
+sowa test
+sowa review --base main
+```
+
+Po zmianie w podpisach porównaj wyniki z wektorami [NIST ACVP](https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files) i [Wycheproof](https://github.com/C2SP/wycheproof). W `tests/` jest tylko część z nich.
+
+Wynik tych poleceń wklej do opisu PR. Resztę opisu, czyli co ma przejrzeć człowiek, tłumaczy [Opis PR w Sowie](https://github.com/sowalang/sowa/blob/main/docs/pull-requests.md).
+
+Wersja to tag `vX.Y.Z`. Wydanego tagu się nie przesuwa: programy mają w `sowa.toml` hash plików i odrzucą inną treść. Poprawka to zawsze nowa wersja.
+
+## Licencja
+
+[MIT](LICENSE)

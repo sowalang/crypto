@@ -1,0 +1,195 @@
+// Liczby w Sowie są dokładne do 53 bitów, więc słowo 64-bitowe to dwie połówki po 32 bity.
+type Word
+  high: Int
+  low: Int
+
+type Keccak
+  desc Stan: 25 słów, po kolei wierszami. Słowo w kolumnie x i wierszu y ma numer x + 5 * y.
+  words: List<Word>
+
+fn shake128(data: Bytes, size: Int(value >= 1)) -> Bytes
+  return squeezed(absorbed(data, 168), 168, size)
+
+fn shake256(data: Bytes, size: Int(value >= 1)) -> Bytes
+  return squeezed(absorbed(data, 136), 136, size)
+
+// Wczytuje dane blokami po `rate` bajtów. Ostatni blok kończy się bitami SHAKE (31) i bitem 128.
+fn absorbed(data: Bytes, rate: Int) -> Keccak
+  var ending = [31]
+  while (len(data) + len(ending)) % rate != 0
+    ending = ending + [0]
+  all = data + bytes(replace_at(ending, len(ending) - 1, bit_or(at(ending, len(ending) - 1), 128)))
+  var words = []
+  while len(words) < 25
+    words = words + [Word(high: 0, low: 0)]
+  var state = Keccak(words: words)
+  var from = 0
+  while from < len(all)
+    state = mixed_words(with_block(state.words, all, from, rate))
+    from = from + rate
+  return state
+
+fn with_block(words: List<Word>, data: Bytes, from: Int, rate: Int) -> List<Word>
+  var out = words
+  var i = 0
+  while i * 8 < rate
+    old = at(out, i)
+    k = from + i * 8
+    out = replace_at(out, i, Word(high: bit_xor(old.high, little32(data, k + 4)), low: bit_xor(old.low, little32(data, k))))
+    i = i + 1
+  return out
+
+fn little32(data: Bytes, k: Int) -> Int
+  return at(data, k) + shift_left(at(data, k + 1), 8) + shift_left(at(data, k + 2), 16) + shift_left(at(data, k + 3), 24)
+
+fn squeezed(from: Keccak, rate: Int, size: Int) -> Bytes
+  var state = from
+  var out = []
+  while len(out) < size
+    words = state.words
+    var i = 0
+    while i * 8 < rate
+      word = at(words, i)
+      out = out + [
+        bit_and(word.low, 255), bit_and(shift_right(word.low, 8), 255), bit_and(shift_right(word.low, 16), 255), shift_right(word.low, 24),
+        bit_and(word.high, 255), bit_and(shift_right(word.high, 8), 255), bit_and(shift_right(word.high, 16), 255), shift_right(word.high, 24),
+      ]
+      i = i + 1
+    if len(out) < size
+      state = mixed_words(words)
+  return slice(bytes(out), 0, size)
+
+fn xor_words(a: Word, b: Word) -> Word
+  return Word(high: bit_xor(a.high, b.high), low: bit_xor(a.low, b.low))
+
+// Obrót słowa w lewo o n bitów, od 1 do 31.
+fn turned(a: Word, n: Int) -> Word
+  kept = shift_left(1, 32 - n) - 1
+  return Word(
+    high: shift_left(bit_and(a.high, kept), n) + shift_right(a.low, 32 - n),
+    low: shift_left(bit_and(a.low, kept), n) + shift_right(a.high, 32 - n),
+  )
+
+// Obrót o 32 bity i jeszcze n.
+fn turned32(a: Word, n: Int) -> Word
+  return turned(Word(high: a.low, low: a.high), n)
+
+// Krok chi z normy: a xor (nie b i c).
+fn chosen(a: Word, b: Word, c: Word) -> Word
+  return Word(
+    high: bit_xor(a.high, bit_xor(c.high, bit_and(b.high, c.high))),
+    low: bit_xor(a.low, bit_xor(c.low, bit_and(b.low, c.low))),
+  )
+
+// Keccak-f[1600]: 24 rundy.
+fn mixed_words(words: List<Word>) -> Keccak
+  var a0 = at(words, 0)
+  var a1 = at(words, 1)
+  var a2 = at(words, 2)
+  var a3 = at(words, 3)
+  var a4 = at(words, 4)
+  var a5 = at(words, 5)
+  var a6 = at(words, 6)
+  var a7 = at(words, 7)
+  var a8 = at(words, 8)
+  var a9 = at(words, 9)
+  var a10 = at(words, 10)
+  var a11 = at(words, 11)
+  var a12 = at(words, 12)
+  var a13 = at(words, 13)
+  var a14 = at(words, 14)
+  var a15 = at(words, 15)
+  var a16 = at(words, 16)
+  var a17 = at(words, 17)
+  var a18 = at(words, 18)
+  var a19 = at(words, 19)
+  var a20 = at(words, 20)
+  var a21 = at(words, 21)
+  var a22 = at(words, 22)
+  var a23 = at(words, 23)
+  var a24 = at(words, 24)
+  keys = round_words()
+  var i = 0
+  while i < 24
+    // Theta: każde słowo miesza się z dwiema sąsiednimi kolumnami.
+    c0 = xor_words(xor_words(xor_words(a0, a5), xor_words(a10, a15)), a20)
+    c1 = xor_words(xor_words(xor_words(a1, a6), xor_words(a11, a16)), a21)
+    c2 = xor_words(xor_words(xor_words(a2, a7), xor_words(a12, a17)), a22)
+    c3 = xor_words(xor_words(xor_words(a3, a8), xor_words(a13, a18)), a23)
+    c4 = xor_words(xor_words(xor_words(a4, a9), xor_words(a14, a19)), a24)
+    d0 = xor_words(c4, turned(c1, 1))
+    d1 = xor_words(c0, turned(c2, 1))
+    d2 = xor_words(c1, turned(c3, 1))
+    d3 = xor_words(c2, turned(c4, 1))
+    d4 = xor_words(c3, turned(c0, 1))
+    // Rho i pi: obrót i zmiana miejsca.
+    b0 = xor_words(a0, d0)
+    b1 = turned32(xor_words(a6, d1), 12)
+    b2 = turned32(xor_words(a12, d2), 11)
+    b3 = turned(xor_words(a18, d3), 21)
+    b4 = turned(xor_words(a24, d4), 14)
+    b5 = turned(xor_words(a3, d3), 28)
+    b6 = turned(xor_words(a9, d4), 20)
+    b7 = turned(xor_words(a10, d0), 3)
+    b8 = turned32(xor_words(a16, d1), 13)
+    b9 = turned32(xor_words(a22, d2), 29)
+    b10 = turned(xor_words(a1, d1), 1)
+    b11 = turned(xor_words(a7, d2), 6)
+    b12 = turned(xor_words(a13, d3), 25)
+    b13 = turned(xor_words(a19, d4), 8)
+    b14 = turned(xor_words(a20, d0), 18)
+    b15 = turned(xor_words(a4, d4), 27)
+    b16 = turned32(xor_words(a5, d0), 4)
+    b17 = turned(xor_words(a11, d1), 10)
+    b18 = turned(xor_words(a17, d2), 15)
+    b19 = turned32(xor_words(a23, d3), 24)
+    b20 = turned32(xor_words(a2, d2), 30)
+    b21 = turned32(xor_words(a8, d3), 23)
+    b22 = turned32(xor_words(a14, d4), 7)
+    b23 = turned32(xor_words(a15, d0), 9)
+    b24 = turned(xor_words(a21, d1), 2)
+    // Chi, a w pierwszym słowie także stała rundy (iota).
+    a0 = xor_words(chosen(b0, b1, b2), at(keys, i))
+    a1 = chosen(b1, b2, b3)
+    a2 = chosen(b2, b3, b4)
+    a3 = chosen(b3, b4, b0)
+    a4 = chosen(b4, b0, b1)
+    a5 = chosen(b5, b6, b7)
+    a6 = chosen(b6, b7, b8)
+    a7 = chosen(b7, b8, b9)
+    a8 = chosen(b8, b9, b5)
+    a9 = chosen(b9, b5, b6)
+    a10 = chosen(b10, b11, b12)
+    a11 = chosen(b11, b12, b13)
+    a12 = chosen(b12, b13, b14)
+    a13 = chosen(b13, b14, b10)
+    a14 = chosen(b14, b10, b11)
+    a15 = chosen(b15, b16, b17)
+    a16 = chosen(b16, b17, b18)
+    a17 = chosen(b17, b18, b19)
+    a18 = chosen(b18, b19, b15)
+    a19 = chosen(b19, b15, b16)
+    a20 = chosen(b20, b21, b22)
+    a21 = chosen(b21, b22, b23)
+    a22 = chosen(b22, b23, b24)
+    a23 = chosen(b23, b24, b20)
+    a24 = chosen(b24, b20, b21)
+    i = i + 1
+  return Keccak(words: [a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24])
+
+// Stałe 24 rund z normy.
+fn round_words() -> List<Word>
+  return [
+    Word(high: 0, low: 1), Word(high: 0, low: 32898),
+    Word(high: 2147483648, low: 32906), Word(high: 2147483648, low: 2147516416),
+    Word(high: 0, low: 32907), Word(high: 0, low: 2147483649),
+    Word(high: 2147483648, low: 2147516545), Word(high: 2147483648, low: 32777),
+    Word(high: 0, low: 138), Word(high: 0, low: 136),
+    Word(high: 0, low: 2147516425), Word(high: 0, low: 2147483658),
+    Word(high: 0, low: 2147516555), Word(high: 2147483648, low: 139),
+    Word(high: 2147483648, low: 32905), Word(high: 2147483648, low: 32771),
+    Word(high: 2147483648, low: 32770), Word(high: 2147483648, low: 128),
+    Word(high: 0, low: 32778), Word(high: 2147483648, low: 2147483658),
+    Word(high: 2147483648, low: 2147516545), Word(high: 2147483648, low: 32896),
+    Word(high: 0, low: 2147483649), Word(high: 2147483648, low: 2147516424),
+  ]

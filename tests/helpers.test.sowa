@@ -1,0 +1,31 @@
+fn filled(byte: Int(value >= 0 && value <= 255), count: Int(value >= 0)) -> Bytes
+  desc `count` takich samych bajtów.
+  example filled(7, 3) == bytes([7, 7, 7])
+  var out = []
+  while len(out) < count
+    out = out + [byte]
+  return bytes(out)
+
+fn test_key() -> PrivateKey
+  desc Klucz do testów tokenów.
+  return sha256(to_bytes("klucz"))
+
+fn forged(header: String, claims: String) -> String
+  desc Token z dowolnym nagłówkiem i claims, ale z poprawnym podpisem HMAC kluczem {test_key}.
+  text = base64url(to_bytes(header)) + "." + base64url(to_bytes(claims))
+  return text + "." + base64url(hmac(to_bytes(text), test_key()))
+
+fn forged_public(header: String, claims: String) -> String
+  desc To samo z poprawnym podpisem ML-DSA-65.
+  text = base64url(to_bytes(header)) + "." + base64url(to_bytes(claims))
+  return text + "." + base64url(mldsa_sign(to_bytes(text), test_key(), filled(0, 32)))
+
+fn signature_from_mu(seed: String, mu: String) -> String
+  desc SHA-256 podpisu z gotowego skrótu danych `mu`, jak w części wektorów NIST. Ziarno i `mu` są w base64.
+  key = from_base64(seed) as PrivateKey or return "zła długość"
+  return to_hex(sha256(signature_of(from_base64(mu) as Bytes or return "zły zapis", expanded(key, zetas()), filled(0, 32), zetas())))
+
+fn changed(data: Bytes, place: Int(value >= 0)) -> Bytes
+  desc Dane ze zmienionym jednym bitem w bajcie `place`.
+  example changed(bytes([4, 4]), 1) == bytes([4, 5])
+  return replace_at(data, place, bit_xor(at(data, place), 1))

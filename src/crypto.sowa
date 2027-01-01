@@ -1,0 +1,90 @@
+desc SHA-256, HMAC, base64, podpisy odporne na komputery kwantowe (ML-DSA-65) i tokeny JWT.
+
+type HmacKey    = Bytes(len(value) >= 16)
+type SharedKey  = Bytes(len(value) >= 32)
+type PrivateKey = Bytes(len(value) == 32)
+type PublicKey  = Bytes(len(value) == 1952)
+type Signature  = Bytes(len(value) == 3309)
+
+type TwoTokens = String(matches(value, "^[a-z2-7]{64}$"))
+
+type DataError = NotBase64 | BadClaims
+type JwtError  = BadJwt | ExpiredJwt
+
+fn sha256(data: Bytes) -> Bytes(len(value) == 32)
+  desc Skrót danych. Do haseł się nie nadaje, bo jest za szybki. Do nich służy `password_hash`.
+  example to_hex(sha256(to_bytes("abc"))) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+fn hmac(data: Bytes, key: HmacKey) -> Bytes(len(value) == 32)
+  desc HMAC-SHA-256: podpis, który sprawdza ten, kto ma ten sam klucz. Porównuj go przez {same}, a nie przez `==`.
+  example to_hex(hmac(to_bytes("Hi There"), bytes([11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11]))) == "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+
+fn same(a: Bytes, b: Bytes) -> Bool
+  desc Czy bajty są takie same. Zawsze porównuje wszystkie, więc z czasu nie widać, ile pierwszych się zgadza.
+  example same(to_bytes("Sowa"), to_bytes("Sowa"))
+  example not same(to_bytes("Sowa"), to_bytes("Sosa"))
+  property same(a, b) == (a == b)
+
+fn pbkdf2(password: Bytes, salt: Bytes, rounds: Int(value >= 1)) -> Bytes(len(value) == 32)
+  desc PBKDF2-HMAC-SHA-256, dla protokołów, które go wymagają. Do haseł we własnym programie służy `password_hash`.
+  example to_hex(pbkdf2(to_bytes("password"), to_bytes("salt"), 2)) == "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+
+fn base64(data: Bytes) -> String
+  example base64(to_bytes("Sowa")) == "U293YQ=="
+  property from_base64(base64(data)) == data
+
+fn from_base64(text: String) -> Bytes | NotBase64
+  desc Przyjmuje tylko to, co daje {base64}: bez spacji i z `=` na końcu.
+  example from_base64("U293YQ==") == to_bytes("Sowa")
+  example from_base64("U293YQ") == NotBase64
+
+fn base64url(data: Bytes) -> String
+  desc Base64 do adresów i tokenów: `-` i `_` zamiast `+` i `/`, bez `=` na końcu.
+  example base64url(bytes([251, 255, 254, 1])) == "-__-AQ"
+  property from_base64url(base64url(data)) == data
+
+fn from_base64url(text: String) -> Bytes | NotBase64
+  example from_base64url("-__-AQ") == bytes([251, 255, 254, 1])
+  example from_base64url("-__-AQ==") == NotBase64
+
+fn new_key(random: TwoTokens) -> PrivateKey
+  desc Nowy klucz do {sign}, {hmac} i JWT. `random` to `random.token() + random.token()`, bo jeden token to za mało.
+  example len(new_key(random.token() + random.token())) == 32
+
+fn public_key(key: PrivateKey) -> PublicKey
+  desc Klucz do sprawdzania podpisów. Można go dać każdemu.
+  example to_hex(sha256(public_key(sha256(to_bytes("klucz"))))) == "84cc83b61257bff807a3e79c0b3c9e7fd7fc762cc42a54ba0210d02a1e71ccfe"
+
+fn sign(data: Bytes, key: PrivateKey, random: String) -> Signature
+  desc Podpis ML-DSA-65 z normy FIPS 204. `random` to `random.token()`.
+  example is_signed(to_bytes("Umowa"), sign(to_bytes("Umowa"), sha256(to_bytes("klucz")), random.token()), public_key(sha256(to_bytes("klucz"))))
+
+fn is_signed(data: Bytes, signature: Bytes, key: PublicKey) -> Bool
+  desc Czy `signature` to podpis tych danych, zrobiony kluczem prywatnym od tego klucza publicznego.
+  example not is_signed(to_bytes("Umowa 2"), sign(to_bytes("Umowa"), sha256(to_bytes("klucz")), random.token()), public_key(sha256(to_bytes("klucz"))))
+  example not is_signed(to_bytes("Umowa"), to_bytes("podpis"), public_key(sha256(to_bytes("klucz"))))
+
+fn shared_jwt(claims: String, key: SharedKey) -> String | BadClaims
+  desc
+    JWT z podpisem HMAC (HS256): ten sam klucz robi token i go sprawdza, więc klucz zostaje w jednym programie.
+    `claims` to `to_json(rekord)`. Rekord musi mieć `aud`, czyli dla kogo jest token, i `exp`, czyli do kiedy jest ważny.
+    `exp` to sekundy od początku 1970 roku w UTC.
+  example shared_jwt("{\"aud\":\"sklep\",\"exp\":1800000000}", sha256(to_bytes("klucz"))) == "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJza2xlcCIsImV4cCI6MTgwMDAwMDAwMH0.6KUKk2eT-O0ErSBzvc3r5dGTaL9_zR2MmNuU1RxqAFA"
+  example shared_jwt("{\"sub\":\"ola\"}", sha256(to_bytes("klucz"))) == BadClaims
+
+fn read_shared_jwt(token: String, key: SharedKey, audience: String, now: Int) -> String | JwtError
+  desc
+    Sprawdza token z {shared_jwt} i daje jego claims jako JSON, do odczytania przez `as`. `now` to sekundy od początku 1970 roku w UTC.
+    `BadJwt` to zły podpis, inny algorytm, inny odbiorca, brak terminu albo token, który jeszcze nie jest ważny.
+  example read_shared_jwt("eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJza2xlcCIsImV4cCI6MTgwMDAwMDAwMH0.6KUKk2eT-O0ErSBzvc3r5dGTaL9_zR2MmNuU1RxqAFA", sha256(to_bytes("klucz")), "sklep", 1799999999) == "{\"aud\":\"sklep\",\"exp\":1800000000}"
+  example read_shared_jwt("eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJza2xlcCIsImV4cCI6MTgwMDAwMDAwMH0.6KUKk2eT-O0ErSBzvc3r5dGTaL9_zR2MmNuU1RxqAFA", sha256(to_bytes("klucz")), "sklep", 1800000000) == ExpiredJwt
+
+fn public_jwt(claims: String, key: PrivateKey, random: String) -> String | BadClaims
+  desc
+    JWT z podpisem ML-DSA-65 (RFC 9964): token robi tylko ten, kto ma klucz prywatny, a sprawdza każdy, kto ma publiczny.
+    `claims` jak w {shared_jwt}, a `random` to `random.token()`. Token ma ponad 4400 znaków, więc nie mieści się w ciasteczku.
+  example public_jwt("{\"sub\":\"ola\"}", sha256(to_bytes("klucz")), random.token()) == BadClaims
+
+fn read_public_jwt(token: String, key: PublicKey, audience: String, now: Int) -> String | JwtError
+  desc Sprawdza token z {public_jwt}. Wynik, `audience` i `now` jak w {read_shared_jwt}.
+  example read_public_jwt(public_jwt("{\"aud\":\"sklep\",\"exp\":1800000000}", sha256(to_bytes("klucz")), random.token()) as String or "", public_key(sha256(to_bytes("klucz"))), "sklep", 1799999999) == "{\"aud\":\"sklep\",\"exp\":1800000000}"
