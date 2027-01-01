@@ -6,6 +6,10 @@ fn filled(byte: Int(value >= 0 && value <= 255), count: Int(value >= 0)) -> Byte
     out = out + [byte]
   return bytes(out)
 
+fn counted_salt() -> Bytes(len(value) == 16)
+  desc Sól do testów bcrypt: bajty od 1 do 16.
+  return bytes([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
+
 fn test_key() -> PrivateKey
   desc Klucz do testów tokenów.
   return sha256(to_bytes("klucz"))

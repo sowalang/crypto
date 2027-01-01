@@ -32,6 +32,33 @@ fn pbkdf2(password: Bytes, salt: Bytes, rounds: Int(value >= 1)) -> Bytes(len(va
   example to_hex(pbkdf2(to_bytes("password"), to_bytes("salt"), 4096)) == "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a"
   example to_hex(pbkdf2(filled(112, 65), filled(115, 70), 3)) == "535a4575dc593902e8a664f0a656c6575bba9ff7c73d9d9c7ca4565edbaf174d"
 
+// Skróty policzone gemem `bcrypt` z Ruby.
+fn bcrypt_matches(password: String, hash: String) -> Bool
+  example bcrypt_matches("", "$2a$04$abcdefghijklmnopqrstuubyCG3zY1GIXMyxfivm.ClDiInHzxjiq")
+  example bcrypt_matches("zażółć gęślą jaźń", "$2a$04$abcdefghijklmnopqrstuuX3Dsh/rBXRLWLSJA9mRI9AEu9pbAoT.")
+  example bcrypt_matches("0123456789012345678901234567890123456789012345678901234567890123456789ab", "$2a$04$abcdefghijklmnopqrstuuMtJwfagkGaCKZ.IMpPJzYjhgL/xnp2C")
+  example bcrypt_matches("0123456789012345678901234567890123456789012345678901234567890123456789abc", "$2a$04$abcdefghijklmnopqrstuuMtJwfagkGaCKZ.IMpPJzYjhgL/xnp2C")
+  example not bcrypt_matches("0123456789012345678901234567890123456789012345678901234567890123456789aa", "$2a$04$abcdefghijklmnopqrstuuMtJwfagkGaCKZ.IMpPJzYjhgL/xnp2C")
+  example bcrypt_matches("tajne123", "$2b$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example bcrypt_matches("tajne123", "$2y$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example not bcrypt_matches("a" + char(0) + "a", "$2a$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC")
+  example bcrypt_matches("a", "$2a$04$abcdefghijklmnopqrstuuMFdJu9yVgmagVAIC24fOZkaFqd3s9JC")
+  example not bcrypt_matches("tajne123", "")
+  example not bcrypt_matches("tajne123", "$2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7")
+  example not bcrypt_matches("tajne123", "$2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7ea")
+  example not bcrypt_matches("tajne123", "$2x$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example not bcrypt_matches("tajne123", "$2a$4$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example not bcrypt_matches("tajne123", "$2a$03$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example not bcrypt_matches("tajne123", "$2a$15$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example not bcrypt_matches("tajne123", "$2a$99$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example not bcrypt_matches("tajne123", "$2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7!")
+  example not bcrypt_matches("tajne123", "$2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7i")
+  example not bcrypt_matches("tajne123", " $2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example not bcrypt_matches("tajne123", "$2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e\n")
+  example bcrypt_matches("tajne123", "$2a$05$abcdefghijklmnopqrstuu6FwAN2CpDfYpbqcYs2o44psgSPhyf9y")
+  example not bcrypt_matches("tajne123", "$2a$04$abcdefghijklmnopqrstuuyIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example not bcrypt_matches("tajne123", "$2a$04$abcdefghijklmnopqrstuuxIevlG8bvCBQHxOclCQS9o92CoXKF7e")
+
 fn new_key(random: TwoTokens) -> PrivateKey
   example new_key("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") == sha256(filled(97, 64))
   example new_key(random.token() + random.token()) != new_key(random.token() + random.token())

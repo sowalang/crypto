@@ -1,0 +1,4 @@
+desc bcrypt: skrót haseł, którego używają inne programy. Celowo jest powolny, żeby zgadywanie haseł trwało długo.
+
+fn bcrypt(password: Bytes, salt: Bytes(len(value) == 16), rounds: Int(value >= 1)) -> Bytes(len(value) == 23)
+  desc Sam skrót, bez zapisu `$2a$12$…`. Koszt 12 to 2 do potęgi 12, czyli 4096 powtórzeń. Liczą się pierwsze 72 bajty hasła.

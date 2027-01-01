@@ -39,6 +39,17 @@ fn pbkdf2(password: Bytes, salt: Bytes, rounds: Int(value >= 1)) -> Bytes(len(va
     i = i + 1
   return digest(sum)
 
+fn bcrypt_matches(password: String, hash: String) -> Bool
+  // bcrypt powtarza hasło w kółko, za każdym razem z bajtem 0 na końcu. Hasło z takim bajtem w środku miałoby skrót innego hasła.
+  if not matches(hash, "^[$]2[aby][$](0[4-9]|1[0-4])[$][./A-Za-z0-9]{53}$") || contains(password, char(0))
+    return false
+  cost = parse_int(at(split(hash, "$"), 2)) as Int or return false
+  rounds = shift_left(1, cost) as Int(value >= 1) or return false
+  // Po `$2a$12$` są 22 znaki soli i 31 znaków skrótu.
+  text = to_bytes(hash)
+  salt = from_bcrypt64(slice(text, 7, 29)) as Bytes(len(value) == 16) or return false
+  return same(bcrypt(to_bytes(password), salt, rounds), from_bcrypt64(slice(text, 29, 60)))
+
 fn base64(data: Bytes) -> String
   out = encoded(data, "+/")
   if len(data) % 3 == 1
@@ -201,6 +212,23 @@ fn letter_numbers(last: String) -> Bytes
     table = replace_at(table, at(codes, i), i)
     i = i + 1
   return table
+
+// Base64 w odmianie bcrypt: `.` i `/` są na początku alfabetu, więc każdy znak ma numer o 2 większy. Bity, które zostają na końcu, pomija.
+fn from_bcrypt64(text: Bytes) -> Bytes
+  numbers = letter_numbers("./")
+  var out = []
+  var held = 0
+  var bits = 0
+  var i = 0
+  while i < len(text)
+    held = held * 64 + (at(numbers, at(text, i)) + 2) % 64
+    bits = bits + 6
+    if bits >= 8
+      bits = bits - 8
+      out = out + [shift_right(held, bits)]
+      held = bit_and(held, shift_left(1, bits) - 1)
+    i = i + 1
+  return bytes(out)
 
 // SHA-256
 
