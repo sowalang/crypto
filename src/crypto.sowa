@@ -1,4 +1,4 @@
-desc SHA-256, HMAC, base64, podpisy odporne na komputery kwantowe (ML-DSA-65) i tokeny JWT.
+desc SHA-256, HMAC, base64, podpisy odporne na komputery kwantowe (ML-DSA-65), tokeny JWT i sprawdzanie haseł bcrypt z baz innych aplikacji.
 
 type HmacKey    = Bytes(len(value) >= 16)
 type SharedKey  = Bytes(len(value) >= 32)
@@ -28,6 +28,13 @@ fn same(a: Bytes, b: Bytes) -> Bool
 fn pbkdf2(password: Bytes, salt: Bytes, rounds: Int(value >= 1)) -> Bytes(len(value) == 32)
   desc PBKDF2-HMAC-SHA-256, dla protokołów, które go wymagają. Do haseł we własnym programie służy `password_hash`.
   example to_hex(pbkdf2(to_bytes("password"), to_bytes("salt"), 2)) == "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43"
+
+fn bcrypt_matches(password: String, hash: String) -> Bool
+  desc
+    Czy hasło pasuje do skrótu bcrypt z bazy innej aplikacji, np. w Rails albo PHP. Do haseł we własnym programie służy `password_hash`.
+    Zły zapis i koszt spoza 4–14 dają `false` od razu. Koszt 12 liczy się ok. 0,3 s, więc w serwerze wołaj to przez `threads.map`.
+  example bcrypt_matches("tajne123", "$2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+  example not bcrypt_matches("tajne124", "$2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
 
 fn base64(data: Bytes) -> String
   example base64(to_bytes("Sowa")) == "U293YQ=="
