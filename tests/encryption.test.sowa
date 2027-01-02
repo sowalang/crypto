@@ -1,0 +1,25 @@
+test "każda zmiana zaszyfrowanych danych jest wykrywana"
+  sealed = encrypt(to_bytes("Sowa"), "ptak", test_key(), random.token())
+  decrypt(sealed, "ptak", test_key()) == to_bytes("Sowa")
+  var i = 0
+  while i < len(sealed)
+    decrypt(changed(sealed, i), "ptak", test_key()) == CannotDecrypt
+    i = i + 1
+  decrypt(slice(sealed, 0, 43), "ptak", test_key()) == CannotDecrypt
+  decrypt(slice(sealed, 0, 39), "ptak", test_key()) == CannotDecrypt
+  decrypt(bytes([]), "ptak", test_key()) == CannotDecrypt
+  decrypt(sealed, "ptaki", test_key()) == CannotDecrypt
+  decrypt(sealed, "ptak", sha256(to_bytes("inny klucz"))) == CannotDecrypt
+
+test "te same dane zaszyfrowane dwa razy wyglądają inaczej"
+  a = encrypt(to_bytes("Sowa"), "ptak", test_key(), random.token())
+  b = encrypt(to_bytes("Sowa"), "ptak", test_key(), random.token())
+  slice(a, 0, 24) != slice(b, 0, 24)
+  slice(a, 24, 28) != slice(b, 24, 28)
+
+test "stały random nie powtarza nonce dla innych danych, about ani klucza"
+  a = encrypt(to_bytes("Sowa"), "ptak", test_key(), "x")
+  a == encrypt(to_bytes("Sowa"), "ptak", test_key(), "x")
+  slice(a, 0, 24) != slice(encrypt(to_bytes("Sosa"), "ptak", test_key(), "x"), 0, 24)
+  slice(a, 0, 24) != slice(encrypt(to_bytes("Sowa"), "ssak", test_key(), "x"), 0, 24)
+  slice(a, 0, 24) != slice(encrypt(to_bytes("Sowa"), "ptak", filled(1, 32), "x"), 0, 24)

@@ -72,6 +72,25 @@ fn from_base64url(text: String) -> Bytes | NotBase64
 fn new_key(random: TwoTokens) -> PrivateKey
   return sha256(to_bytes(random))
 
+// Zapis z XAES-256-GCM: 24 bajty `nonce`, szyfr i 16 bajtów podpisu. Pierwsza połowa `nonce` daje klucz do tej jednej
+// wiadomości, a druga to `nonce` dla GCM.
+fn encrypt(data: Bytes, about: String, key: PrivateKey, random: String) -> Bytes(len(value) >= 40)
+  // Wystarczyłby sam `random`, gdyby był zawsze nowy. Dane i `about` są tu po to, żeby stały `random` nie dał dwóm różnym
+  // wiadomościom tego samego `nonce`, bo to zdradziłoby obie. Skróty mają stałą długość, więc nic się nie zleje.
+  nonce = hmac(sha256(to_bytes(random)) + sha256(to_bytes(about)) + data, key)
+  first = twelve(nonce, 0)
+  second = twelve(nonce, 12)
+  return first + second + gcm_encrypted(data, to_bytes(about), second, message_key(first, key))
+
+fn decrypt(data: Bytes, about: String, key: PrivateKey) -> Bytes | CannotDecrypt
+  if len(data) < 40
+    return CannotDecrypt
+  return gcm_decrypted(slice(data, 24, len(data)), to_bytes(about), twelve(data, 12), message_key(twelve(data, 0), key))
+
+// 12 bajtów od miejsca `from`.
+fn twelve(data: Bytes, from: Int) -> Bytes(len(value) == 12)
+  return slice(data, from, from + 12)
+
 fn public_key(key: PrivateKey) -> PublicKey
   return mldsa_public_key(key)
 

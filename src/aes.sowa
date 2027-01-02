@@ -1,0 +1,13 @@
+desc Szyfrowanie AES-256-GCM z norm FIPS 197 i NIST SP 800-38D. Szyfruje i od razu podpisuje, więc widać każdą zmianę danych.
+
+fn gcm_encrypted(data: Bytes, about: Bytes, nonce: Bytes(len(value) == 12), key: Bytes(len(value) == 32)) -> Bytes
+  desc
+    Szyfr tej samej długości co dane, a po nim 16 bajtów podpisu. `about` jest tylko podpisane.
+    Ten sam `nonce` użyty dwa razy z jednym kluczem zdradza dane i pozwala podrabiać podpisy.
+  example to_hex(gcm_encrypted(to_bytes(""), to_bytes(""), slice(sha256(to_bytes("nonce")), 0, 12), sha256(to_bytes("klucz")))) == "67c147e8cdfb61a104004c9938fad583"
+
+fn gcm_decrypted(data: Bytes, about: Bytes, nonce: Bytes(len(value) == 12), key: Bytes(len(value) == 32)) -> Bytes | CannotDecrypt
+  desc Dane z {gcm_encrypted}. Najpierw sprawdza podpis, a odszyfrowuje dopiero, gdy się zgadza.
+
+fn message_key(nonce: Bytes(len(value) == 12), key: Bytes(len(value) == 32)) -> Bytes(len(value) == 32)
+  desc Klucz do jednej wiadomości, policzony jak w XAES-256-GCM (NIST SP 800-108, CMAC).

@@ -1,4 +1,4 @@
-desc SHA-256, HMAC, base64, podpisy odporne na komputery kwantowe (ML-DSA-65), tokeny JWT i sprawdzanie haseł bcrypt z baz innych aplikacji.
+desc SHA-256, HMAC, szyfrowanie (AES-256), base64, podpisy odporne na komputery kwantowe (ML-DSA-65), tokeny JWT i sprawdzanie haseł bcrypt z baz innych aplikacji.
 
 type HmacKey    = Bytes(len(value) >= 16)
 type SharedKey  = Bytes(len(value) >= 32)
@@ -8,8 +8,9 @@ type Signature  = Bytes(len(value) == 3309)
 
 type TwoTokens = String(matches(value, "^[a-z2-7]{64}$"))
 
-type DataError = NotBase64 | BadClaims
-type JwtError  = BadJwt | ExpiredJwt
+type DataError    = NotBase64 | BadClaims
+type JwtError     = BadJwt | ExpiredJwt
+type DecryptError = CannotDecrypt
 
 fn sha256(data: Bytes) -> Bytes(len(value) == 32)
   desc Skrót danych. Do haseł się nie nadaje, bo jest za szybki. Do nich służy `password_hash`.
@@ -55,8 +56,20 @@ fn from_base64url(text: String) -> Bytes | NotBase64
   example from_base64url("-__-AQ==") == NotBase64
 
 fn new_key(random: TwoTokens) -> PrivateKey
-  desc Nowy klucz do {sign}, {hmac} i JWT. `random` to `random.token() + random.token()`, bo jeden token to za mało.
+  desc Nowy klucz do {encrypt}, {sign}, {hmac} i JWT. `random` to `random.token() + random.token()`, bo jeden token to za mało.
   example len(new_key(random.token() + random.token())) == 32
+
+fn encrypt(data: Bytes, about: String, key: PrivateKey, random: String) -> Bytes(len(value) >= 40)
+  desc
+    Szyfruje dane tak, że odczyta je tylko ten, kto ma klucz. Wynik jest o 40 bajtów dłuższy od danych. `random` to `random.token()`.
+    `about` mówi, czego dotyczą dane, np. "telefon klienta 5", i nie jest tajne. Bez takiego samego `about` {decrypt} ich nie odczyta, więc nikt nie przeniesie ich do innego klienta.
+  example len(encrypt(to_bytes("601 234 567"), "telefon klienta 5", sha256(to_bytes("klucz")), random.token())) == 51
+  property decrypt(encrypt(data, about, key, random), about, key) == data
+
+fn decrypt(data: Bytes, about: String, key: PrivateKey) -> Bytes | CannotDecrypt
+  desc Dane z {encrypt}. `CannotDecrypt` to inny klucz, inne `about` albo zmienione dane.
+  example decrypt(encrypt(to_bytes("601 234 567"), "telefon klienta 5", sha256(to_bytes("klucz")), random.token()), "telefon klienta 5", sha256(to_bytes("klucz"))) == to_bytes("601 234 567")
+  example decrypt(encrypt(to_bytes("601 234 567"), "telefon klienta 5", sha256(to_bytes("klucz")), random.token()), "telefon klienta 6", sha256(to_bytes("klucz"))) == CannotDecrypt
 
 fn public_key(key: PrivateKey) -> PublicKey
   desc Klucz do sprawdzania podpisów. Można go dać każdemu.

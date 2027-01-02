@@ -1,0 +1,24 @@
+// Wektory NIST CAVP i Wycheproof, a dla danych dłuższych niż 48 bajtów wyniki z Pythona (cryptography). Dane idą po 48 bajtów naraz.
+
+fn gcm_encrypted(data: Bytes, about: Bytes, nonce: Bytes(len(value) == 12), key: Bytes(len(value) == 32)) -> Bytes
+  example to_hex(gcm_encrypted(from_hex("27f348f9cdc0c5bd5e66b1ccb63ad920ff2219d14e8d631b3872265cf117ee86757accb158bd9abb3868fdc0d0b074b5f01b2c"), from_hex("adb5ec720ccf9898500028bf34afccbcaca126ef"), from_hex("9ff18563b978ec281b3f2794"), from_hex("24501ad384e473963d476edcfe08205237acfd49b5b8f33857f8114e863fec7f"))) == "eb7cb754c824e8d96f7c6d9b76c7d26fb874ffbf1d65c6f64a698d839b0b06145dae82057ad55994cf59ad7f67c0fa5e85fab8bc95c532fecc594c36d1550286a7a3f0"
+  example to_hex(gcm_encrypted(from_hex("00010203040506070809"), from_hex("00000000ffffffff"), from_hex("00112233445566778899aabb"), from_hex("92ace3e348cd821092cd921aa3546374299ab46209691bc28b8752d17f123c20"))) == "e27abdd2d2a53d2f136b9a4a2579529301bcfb71c78d4060f52c"
+  example to_hex(gcm_encrypted(from_hex("561008fa07a68f5c61285cd013464eaf"), from_hex(""), from_hex("000000000000000000000000"), from_hex("00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f"))) == "23293e9b07ca7d1b0cae7cc489a973b3ffffffffffffffffffffffffffffffff"
+  example to_hex(gcm_encrypted(from_hex("c6152244cea1978d3e0bc274cf8c0b3b"), from_hex(""), from_hex("ffffffffffffffffffffffff"), from_hex("00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f"))) == "7cb6fc7c6abc009efe9551a99f36a42100000000000000000000000000000000"
+  example to_hex(sha256(gcm_encrypted(filled(200, 47), filled(97, 0), filled(7, 12), test_key()))) == "fb05852394579257d4d49aca8035e047fc374c8bfa3689a8003dedea399950c0"
+  example to_hex(sha256(gcm_encrypted(filled(200, 48), filled(97, 16), filled(7, 12), test_key()))) == "310224045e7148cd880cb71f776dda0c6c01968285b2b228c9fd4b38ff5cd24c"
+  example to_hex(sha256(gcm_encrypted(filled(200, 49), filled(97, 17), filled(7, 12), test_key()))) == "f7e83c2ce1fcb9673746a706fef776211fa59b7c762d3c49b6608cd590e94622"
+  example to_hex(sha256(gcm_encrypted(filled(200, 96), filled(97, 15), filled(7, 12), test_key()))) == "1ae9b8c23f2bf42ff39b5e02c625327864338be8e8f8414194fd52579347c88f"
+  example to_hex(sha256(gcm_encrypted(filled(200, 1000), filled(97, 100), filled(7, 12), test_key()))) == "a7e5330a500acc1ee05be969d647ec76c2086ac107318cac9b476b77d1112abe"
+
+fn gcm_decrypted(data: Bytes, about: Bytes, nonce: Bytes(len(value) == 12), key: Bytes(len(value) == 32)) -> Bytes | CannotDecrypt
+  example gcm_decrypted(from_hex("5a99b336fd3cfd82f10fb08f7045012415f0d9a06bb92dcf59c6f0dbe62d433671aacb8a1c52ce7bbf6aea372bf51e2ba79406fe93b01636f7bb0458041f213e98de65"), from_hex("f1c522f026e4c5d43851da516a1b78768ab18171"), from_hex("7e4262035e0bf3d60e91668a"), from_hex("6450d4501b1e6cfbe172c4c8570363e96b496591b842661c28c2f6c908379cad")) == from_hex("17449e236ef5858f6d891412495ead4607bfae2a2d735182a2a0242f9d52fc5345ef912dbe16f3bb4576fe3bcafe336dee6085")
+  example gcm_decrypted(from_hex("a25f3f580306cd5065d22a6b7e9660110af7204bb77d370f7f34bee547feeff7b32a596fce29c9040e68b1589aad48da8819905b6dcd70eefb0892fab1539298b92a4b"), from_hex("6f39c9ae7b8e8a58a95f0dd8ea6a9087cbccdfd6"), from_hex("23e81571da1c7821c681c7ca"), from_hex("e9d381a9c413bee66175d5586a189836e5c20f5583535ab4d3f3e612dc21700e")) == CannotDecrypt
+  example gcm_decrypted(gcm_encrypted(bytes([]), filled(97, 5), filled(7, 12), test_key()), filled(97, 5), filled(7, 12), test_key()) == bytes([])
+  example gcm_decrypted(filled(0, 15), bytes([]), filled(7, 12), test_key()) == CannotDecrypt
+  example gcm_decrypted(bytes([]), bytes([]), filled(7, 12), test_key()) == CannotDecrypt
+
+// Oba przykłady są w opisie XAES-256-GCM. W drugim podklucz CMAC ma wysunięty bit.
+fn message_key(nonce: Bytes(len(value) == 12), key: Bytes(len(value) == 32)) -> Bytes(len(value) == 32)
+  example to_hex(message_key(to_bytes("ABCDEFGHIJKL"), filled(1, 32))) == "c8612c9ed53fe43e8e005b828a1631a0bbcb6ab2f46514ec4f439fcfd0fa969b"
+  example to_hex(message_key(to_bytes("ABCDEFGHIJKL"), filled(3, 32))) == "e9c621d4cdd9b11b00a6427ad7e559aeedd66b3857646677748f8ca796cb3fd8"
