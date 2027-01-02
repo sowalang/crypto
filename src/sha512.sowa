@@ -1,0 +1,6 @@
+desc SHA-384 i SHA-512 z normy FIPS 180-4.
+
+fn sha384_digest(data: Bytes) -> Bytes(len(value) == 48)
+  desc Liczy się tak jak {sha512_digest}, ale z innym początkiem, i zostaje z niego 48 bajtów.
+
+fn sha512_digest(data: Bytes) -> Bytes(len(value) == 64)

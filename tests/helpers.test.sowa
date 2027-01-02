@@ -51,3 +51,7 @@ fn hex_digit(code: Int) -> Int
   if code < 97
     return code - 48
   return code - 87
+
+fn rfc_secret() -> TotpSecret
+  desc Sekret z RFC 6238: tekst "12345678901234567890" w base32.
+  return "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"

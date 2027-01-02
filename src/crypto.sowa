@@ -1,4 +1,4 @@
-desc SHA-256, HMAC, szyfrowanie (AES-256), base64, podpisy odporne na komputery kwantowe (ML-DSA-65), tokeny JWT i sprawdzanie haseł bcrypt z baz innych aplikacji.
+desc SHA-256, SHA-512, HMAC, szyfrowanie (AES-256), base64, podpisy odporne na komputery kwantowe (ML-DSA-65), tokeny JWT, kody z aplikacji uwierzytelniających i sprawdzanie haseł bcrypt z baz innych aplikacji.
 
 type HmacKey    = Bytes(len(value) >= 16)
 type SharedKey  = Bytes(len(value) >= 32)
@@ -6,19 +6,34 @@ type PrivateKey = Bytes(len(value) == 32)
 type PublicKey  = Bytes(len(value) == 1952)
 type Signature  = Bytes(len(value) == 3309)
 
+type TotpSecret = String(matches(value, "^[A-Z2-7]{16,64}$"))
+
 type TwoTokens = String(matches(value, "^[a-z2-7]{64}$"))
 
 type DataError    = NotBase64 | BadClaims
 type JwtError     = BadJwt | ExpiredJwt
 type DecryptError = CannotDecrypt
+type CodeError    = WrongCode
 
 fn sha256(data: Bytes) -> Bytes(len(value) == 32)
   desc Skrót danych. Do haseł się nie nadaje, bo jest za szybki. Do nich służy `password_hash`.
   example to_hex(sha256(to_bytes("abc"))) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
+fn sha384(data: Bytes) -> Bytes(len(value) == 48)
+  desc Dłuższy skrót, gdy wymaga go cudzy system. We własnym programie wystarczy {sha256}.
+  example to_hex(sha384(to_bytes("abc"))) == "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7"
+
+fn sha512(data: Bytes) -> Bytes(len(value) == 64)
+  desc Jak {sha384}, ale jeszcze dłuższy.
+  example to_hex(sha512(to_bytes("abc"))) == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+
 fn hmac(data: Bytes, key: HmacKey) -> Bytes(len(value) == 32)
   desc HMAC-SHA-256: podpis, który sprawdza ten, kto ma ten sam klucz. Porównuj go przez {same}, a nie przez `==`.
   example to_hex(hmac(to_bytes("Hi There"), bytes([11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11]))) == "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+
+fn hmac_sha512(data: Bytes, key: HmacKey) -> Bytes(len(value) == 64)
+  desc HMAC-SHA-512, gdy tak podpisuje cudzy system. We własnym programie wystarczy {hmac}.
+  example to_hex(hmac_sha512(to_bytes("Hi There"), bytes([11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11]))) == "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854"
 
 fn same(a: Bytes, b: Bytes) -> Bool
   desc Czy bajty są takie same. Zawsze porównuje wszystkie, więc z czasu nie widać, ile pierwszych się zgadza.
@@ -36,6 +51,14 @@ fn bcrypt_matches(password: String, hash: String) -> Bool
     Zły zapis i koszt spoza 4–14 dają `false` od razu. Koszt 12 liczy się ok. 0,3 s, więc w serwerze wołaj to przez `threads.map`.
   example bcrypt_matches("tajne123", "$2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
   example not bcrypt_matches("tajne124", "$2a$04$abcdefghijklmnopqrstuuxIdvlG8bvCBQHxOclCQS9o92CoXKF7e")
+
+fn totp_step(code: String, secret: TotpSecret, last_step: Int(value >= 0), now: Int) -> Int(value > last_step) | WrongCode
+  desc
+    Sprawdza 6 cyfr z aplikacji uwierzytelniającej, np. Google Authenticator. `now` to sekundy od początku 1970 roku w UTC.
+    Kod zmienia się co 30 sekund, a wynik to numer tych 30 sekund. Zapisz go i podaj następnym razem jako `last_step`, a za pierwszym razem podaj 0. Dzięki temu nikt nie użyje kodu drugi raz.
+    Przyjmuje też kod poprzedni i następny, bo zegar w telefonie może się trochę różnić.
+  example totp_step("287082", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 0, 59) == 1
+  example totp_step("287082", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 1, 59) == WrongCode
 
 fn base64(data: Bytes) -> String
   example base64(to_bytes("Sowa")) == "U293YQ=="

@@ -15,6 +15,27 @@ fn hmac(data: Bytes, key: HmacKey) -> Bytes(len(value) == 32)
   inner = digest(added(padded(key, 54), data, 64))
   return digest(added(padded(key, 92), inner, 64))
 
+fn sha384(data: Bytes) -> Bytes(len(value) == 48)
+  return sha384_digest(data)
+
+fn sha512(data: Bytes) -> Bytes(len(value) == 64)
+  return sha512_digest(data)
+
+fn hmac_sha512(data: Bytes, key: HmacKey) -> Bytes(len(value) == 64)
+  var short = key + bytes([])
+  if len(key) > 128
+    short = sha512(key)
+  return sha512(padded512(short, 92) + sha512(padded512(short, 54) + data))
+
+// Klucz HMAC-SHA-512 dopełniony zerami do bloku, każdy bajt zmieniony przez xor z `mark`.
+fn padded512(key: Bytes, mark: Int) -> Bytes
+  var out = []
+  while len(out) < len(key)
+    out = out + [bit_xor(at(key, len(out)), mark)]
+  while len(out) < 128
+    out = out + [mark]
+  return bytes(out)
+
 fn same(a: Bytes, b: Bytes) -> Bool
   if len(a) != len(b)
     return false
@@ -49,6 +70,14 @@ fn bcrypt_matches(password: String, hash: String) -> Bool
   text = to_bytes(hash)
   salt = from_bcrypt64(slice(text, 7, 29)) as Bytes(len(value) == 16) or return false
   return same(bcrypt(to_bytes(password), salt, rounds), from_bcrypt64(slice(text, 29, 60)))
+
+fn totp_step(code: String, secret: TotpSecret, last_step: Int(value >= 0), now: Int) -> Int(value > last_step) | WrongCode
+  digits = to_bytes(remove(code, " "))
+  current = now / 30
+  for step in [current - 1, current, current + 1]
+    if step > last_step && same(to_bytes(totp_code(secret, step)), digits)
+      return step
+  return WrongCode
 
 fn base64(data: Bytes) -> String
   out = encoded(data, "+/")

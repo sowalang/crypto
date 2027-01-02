@@ -1,0 +1,12 @@
+// Kody policzone w Pythonie (hmac). Sekret z RFC 6238 to funkcja {rfc_secret}.
+
+fn totp_code(secret: TotpSecret, step: Int(value >= 0)) -> String(matches(value, "^[0-9]{6}$"))
+  example totp_code(rfc_secret(), 0) == "755224"
+  example totp_code(rfc_secret(), 44) == "000152"
+  // Liczba zaczyna się od ostatniego możliwego bajtu.
+  example totp_code(rfc_secret(), 34) == "749439"
+  // Numer okna dłuższy niż 32 bity.
+  example totp_code(rfc_secret(), 4294967301) == "250721"
+  example totp_code("AAAAAAAAAAAAAAAA", 37037037) == "762433"
+  example totp_code("7777777777777777777777777777777777777777777777777777777777777777", 37037037) == "380301"
+  example totp_code("JBSWY3DPEHPK3PXPJBSWY3DPEH", 37037037) == "691746"

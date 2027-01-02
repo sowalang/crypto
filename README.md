@@ -1,6 +1,6 @@
 # crypto
 
-Biblioteka w języku [Sowa](https://github.com/sowalang/sowa): SHA-256, HMAC, szyfrowanie, base64, podpisy i tokeny JWT. Ma tylko algorytmy, które według dzisiejszej wiedzy oprą się komputerom kwantowym. Sprawdza też hasła bcrypt z baz innych aplikacji.
+Biblioteka w języku [Sowa](https://github.com/sowalang/sowa): SHA-256, SHA-512, HMAC, szyfrowanie, base64, podpisy i tokeny JWT. Ma tylko algorytmy, które według dzisiejszej wiedzy oprą się komputerom kwantowym. Sprawdza też kody z aplikacji takich jak Google Authenticator i hasła bcrypt z baz innych aplikacji.
 
 **Wersje 0.x są próbne.** Funkcje i typy mogą się zmienić w każdej wersji. Kod zgadza się z oficjalnymi wektorami testowymi, ale nie przeszedł niezależnego audytu.
 
@@ -64,11 +64,12 @@ Wszystkie funkcje opisuje [src/crypto.sowa](src/crypto.sowa).
 | token, który sprawdzają inne programy | `public_jwt`, `read_public_jwt` |
 | zaszyfrować dane, np. w bazie albo w pliku | `encrypt`, `decrypt` |
 | podpisać dane, żeby każdy mógł to sprawdzić | `sign`, `is_signed` |
-| sprawdzić, że dane przysłał ktoś z tym samym kluczem, np. webhook | `hmac`, a wynik porównać przez `same` |
+| sprawdzić, że dane przysłał ktoś z tym samym kluczem, np. webhook | `hmac` albo `hmac_sha512`, zależnie od nadawcy, a wynik porównać przez `same` |
 | nowy klucz i klucz publiczny do niego | `new_key`, `public_key` |
-| skrót pliku albo tekstu | `sha256` |
+| skrót pliku albo tekstu | `sha256`, a gdy wymaga tego cudzy system, `sha384` albo `sha512` |
 | bajty jako tekst | `base64`, a do adresów `base64url` |
 | klucz z hasła, gdy wymaga tego protokół | `pbkdf2` |
+| sprawdzić przy logowaniu 6 cyfr z aplikacji w telefonie | `totp_step` |
 | sprawdzić hasło z bazy innej aplikacji | `bcrypt_matches` |
 
 Hasła użytkowników zapisuj przez wbudowane `password_hash`, a nie przez `sha256`.
@@ -92,6 +93,35 @@ fn phone(data: Bytes, id: Int, key: crypto.PrivateKey) -> String | crypto.Cannot
 - **Długość danych widać**, bo wynik jest od nich zawsze o 40 bajtów dłuższy.
 - **Te same dane za każdym razem wyglądają inaczej**, więc po zaszyfrowanej kolumnie nie da się szukać.
 - **Dane muszą się zmieścić w pamięci.** Jeden rdzeń szyfruje ok. 20 MB na sekundę, a krótki tekst zajmuje ok. 0,04 ms (Apple Silicon, program z `sowa build`).
+
+### Kod z aplikacji w telefonie
+
+Przy logowaniu dwuetapowym człowiek po haśle wpisuje 6 cyfr z aplikacji, np. Google Authenticator. Aplikacja liczy je z sekretu, który dostała od twojego programu. Dla każdego konta zapisz sekret i numer ostatniego użytego kodu:
+
+```
+type TwoFactor
+  secret: crypto.TotpSecret
+  last_step: Int(value >= 0)
+
+fn new_secret(random: Random) -> crypto.TotpSecret
+  return upper(random.token())
+
+fn setup_link(login: String, secret: crypto.TotpSecret) -> String
+  return "otpauth://totp/Sklep:" + login + "?secret=" + secret + "&issuer=Sklep"
+
+fn is_code_right(login: String, code: String, db: Db, clock: Clock) -> Bool
+  saved = db.get<TwoFactor>("two_factor", key: login) as TwoFactor or return false
+  step = crypto.totp_step(code, saved.secret, saved.last_step, seconds(clock.utc())) as Int or return false
+  db.save("two_factor", key: login, value: saved with last_step: step)
+  return true
+```
+
+Wynik `setup_link` pokaż jako kod QR, a aplikacja w telefonie przeczyta z niego sekret. Nowy sekret ma `last_step: 0`. Funkcja `seconds` jest [wyżej](#jak-użyć).
+
+- **Każdy kod działa raz**, o ile zapiszesz wynik `totp_step`. W PostgreSQL przez bibliotekę `postgres` dwa logowania z tym samym kodem mogą przyjść naraz. Zapisz go wtedy przez `update two_factor set last_step = $1 where login = $2 and last_step < $1` i wpuść człowieka tylko wtedy, gdy zmienił się jeden wiersz.
+- **Ogranicz liczbę prób**, np. do 5 złych kodów na 15 minut dla jednego konta. W każdej chwili pasują 3 kody z miliona, więc bez limitu program obcej osoby w końcu trafi.
+- **Zaszyfruj sekret w bazie przez `encrypt`.** Kto go zna, ten sam policzy kody. W przykładzie jest jawny, żeby był krótszy.
+- **Włącz kody na koncie dopiero, gdy pierwszy się zgadza.** Inaczej człowiek, któremu nie udało się zeskanować QR, już się nie zaloguje.
 
 ### Hasła z bazy innej aplikacji
 
@@ -119,6 +149,8 @@ Duży komputer kwantowy złamie RSA i krzywe eliptyczne, czyli większość dzis
 - **SHA-256 i HMAC-SHA-256** z kluczem od 16 bajtów, a w JWT od 32. NIST nadal je dopuszcza, bez daty końcowej.
 - **AES-256-GCM** ([FIPS 197](https://csrc.nist.gov/pubs/fips/197/final), [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final)) do szyfrowania. NIST [nie planuje z niego rezygnować](https://csrc.nist.gov/pubs/ir/8547/final) z powodu komputerów kwantowych. Każda wiadomość ma własny klucz, policzony według [XAES-256-GCM](https://c2sp.org/XAES-256-GCM). Sam AES-256-GCM pozwala zaszyfrować jednym kluczem ok. 4 mld wiadomości, bo losowa liczba dołączana do każdej (`nonce`) nie może się powtórzyć, a tu tego limitu w praktyce nie ma.
 - **ML-DSA-65** ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) do podpisów. Ten zestaw parametrów NIST zaleca jako domyślny. W JWT zapis jest zgodny z [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964).
+- **SHA-384, SHA-512 i HMAC-SHA-512** dla cudzych systemów, które ich wymagają. We własnym programie wystarczy SHA-256.
+- **TOTP** ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)), czyli kody z telefonu. Liczą się przez SHA-1, bo to domyślny skrót w tej normie i w aplikacjach. NIST [wycofuje SHA-1 do końca 2030 roku](https://www.nist.gov/news-events/news/2022/12/nist-retires-sha-1-cryptographic-algorithm), ale znane ataki, czyli dwa różne teksty z tym samym skrótem, nie pomagają zgadnąć kodu. Samego SHA-1 biblioteka nie udostępnia.
 - **bcrypt** tylko do sprawdzania haseł, które już są w bazie. [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) zaleca go tylko w starych systemach.
 
 Algorytm wybiera funkcja, którą wołasz, a nie token. Token z innym algorytmem w nagłówku, także `none`, daje `BadJwt`.
@@ -136,11 +168,12 @@ Algorytm wybiera funkcja, którą wołasz, a nie token. Token z innym algorytmem
 
 ## Czego nie ma
 
-- **RS256, ES256 i EdDSA**, więc biblioteka nie sprawdzi tokenów z logowania przez Google ani z innych usług, które podpisują w ten sposób.
+- **RS256, ES256 i EdDSA**, więc biblioteka nie sprawdzi podpisu w tokenach z Google i wielu innych usług. Do logowania przez Google nie jest on konieczny, gdy twój serwer sam pobiera token od Google przez HTTPS ([OpenID Connect, 3.1.3.7](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation)). Sprawdź wtedy `iss`, `aud`, `exp` i `nonce`, jeśli był wysłany. Tokenu, który przyszedł z przeglądarki, bez sprawdzenia podpisu nie przyjmuj.
 - Wyboru klucza po `kid` i kluczy w formacie JWK.
 - Uzgadniania kluczy (ML-KEM), czyli szyfrowania do kogoś, z kim nie masz wspólnego klucza.
 - Szyfrowania pliku po kawałku.
-- SHA-384, SHA-512 i ML-DSA-87.
+- ML-DSA-87, czyli dłuższych podpisów.
+- Kodów TOTP z innymi ustawieniami niż domyślne, czyli 6 cyfr, 30 sekund i SHA-1.
 - Tworzenia skrótów bcrypt i sprawdzania starego zapisu `$2x$`.
 
 ## Zmiany w bibliotece
