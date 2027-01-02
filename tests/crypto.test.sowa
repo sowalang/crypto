@@ -186,3 +186,7 @@ fn read_public_jwt(token: String, key: PublicKey, audience: String, now: Int) ->
 fn decrypt(data: Bytes, about: String, key: PrivateKey) -> Bytes | CannotDecrypt
   example decrypt(to_bytes("ABCDEFGHIJKLMNOPQRSTUVWX") + from_hex("ce546ef63c9cc60765923609b33a9a1974e96e52daf2fcf7075e2271"), "", filled(1, 32)) == to_bytes("XAES-256-GCM")
   example decrypt(to_bytes("ABCDEFGHIJKLMNOPQRSTUVWX") + from_hex("986ec1832593df5443a179437fd083bf3fdb41abd740a21f71eb769d"), "c2sp.org/XAES-256-GCM", filled(3, 32)) == to_bytes("XAES-256-GCM")
+
+// Policzone w Pythonie (cryptography) według opisu XAES-256-GCM.
+fn encrypt(data: Bytes, about: String, key: PrivateKey, random: String) -> Bytes(len(value) >= 40)
+  example to_hex(encrypt(to_bytes("Sowa"), "ptak", test_key(), "x")) == "15ee714b01c1fcc308274b0ade7e867b1ae7e3652c2c549dd36d81b0dce63b40cc326c67d417115bd805c12b"
