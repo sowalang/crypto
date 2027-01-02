@@ -1,0 +1,418 @@
+// Bajty w AES zamienia się zwykle tablicą, ale wtedy czas odczytu z pamięci zależy od klucza i ktoś na tym samym
+// komputerze może go podejrzeć. Tu wszystko jest liczone na bitach, a indeksy i warunki zależą tylko od długości danych.
+// Trzy bloki idą naraz: bit p w warstwie b to bit b bajtu p z 48 kolejnych bajtów.
+type Planes
+  b0: Int
+  b1: Int
+  b2: Int
+  b3: Int
+  b4: Int
+  b5: Int
+  b6: Int
+  b7: Int
+
+type Hash
+  desc Liczba 128-bitowa: bajty 0-5, 6-11 i 12-15.
+  high: Int
+  middle: Int
+  low: Int
+
+type Powers
+  desc Klucz GHASH pomnożony przez kolejne potęgi x. Każda lista ma 128 liczb.
+  high: List<Int>
+  middle: List<Int>
+  low: List<Int>
+
+fn gcm_encrypted(data: Bytes, about: Bytes, nonce: Bytes(len(value) == 12), key: Bytes(len(value) == 32)) -> Bytes
+  keys = aes_keys(key)
+  cipher = with_stream(data, nonce, keys)
+  return cipher + tag(cipher, about, nonce, keys)
+
+fn gcm_decrypted(data: Bytes, about: Bytes, nonce: Bytes(len(value) == 12), key: Bytes(len(value) == 32)) -> Bytes | CannotDecrypt
+  size = len(data) - 16
+  if size < 0
+    return CannotDecrypt
+  keys = aes_keys(key)
+  cipher = slice(data, 0, size)
+  if not same(tag(cipher, about, nonce, keys), slice(data, size, len(data)))
+    return CannotDecrypt
+  return with_stream(cipher, nonce, keys)
+
+fn message_key(nonce: Bytes(len(value) == 12), key: Bytes(len(value) == 32)) -> Bytes(len(value) == 32)
+  keys = aes_keys(key)
+  mask = doubled(slice(aes_blocks(zero_bytes(48), keys), 0, 16))
+  // 88 to litera X, a 1 i 2 to numery połówek klucza.
+  first = xored(bytes([0, 1, 88, 0]) + nonce, mask)
+  second = xored(bytes([0, 2, 88, 0]) + nonce, mask)
+  return slice(aes_blocks(first + second + zero_bytes(16), keys), 0, 32)
+
+// Podklucz CMAC: blok przesunięty o bit w lewo. Wysunięty bit wraca jako 135 w ostatnim bajcie.
+fn doubled(block: Bytes) -> Bytes
+  var out = []
+  var i = 0
+  while i < 15
+    out = out + [bit_or(bit_and(shift_left(at(block, i), 1), 255), shift_right(at(block, i + 1), 7))]
+    i = i + 1
+  return bytes(out + [bit_xor(bit_and(shift_left(at(block, 15), 1), 255), shift_right(at(block, 0), 7) * 135)])
+
+fn tag(cipher: Bytes, about: Bytes, nonce: Bytes, keys: List<Planes>) -> Bytes
+  powers = powers_of(slice(aes_blocks(zero_bytes(48), keys), 0, 16))
+  sizes = eight_bytes(len(about) * 8) + eight_bytes(len(cipher) * 8)
+  hash = hashed(hashed(hashed(Hash(high: 0, middle: 0, low: 0), about, powers), cipher, powers), sizes, powers)
+  return xored(hash_bytes(hash), stream(nonce, 1, keys))
+
+// Trzy bloki po 16 bajtów, każdy zaszyfrowany osobno.
+fn aes_blocks(data: Bytes, keys: List<Planes>) -> Bytes
+  return plane_bytes(aes_rounds(planes(data), keys))
+
+// Zamiana bajtów w AES, zapisana jako działania na bitach: obwód Boyara i Peralty (https://eprint.iacr.org/2009/191).
+fn substituted(p: Planes) -> Planes
+  x0 = p.b7
+  x1 = p.b6
+  x2 = p.b5
+  x3 = p.b4
+  x4 = p.b3
+  x5 = p.b2
+  x6 = p.b1
+  x7 = p.b0
+  y14 = bit_xor(x3, x5)
+  y13 = bit_xor(x0, x6)
+  y9 = bit_xor(x0, x3)
+  y8 = bit_xor(x0, x5)
+  t0 = bit_xor(x1, x2)
+  y1 = bit_xor(t0, x7)
+  y4 = bit_xor(y1, x3)
+  y12 = bit_xor(y13, y14)
+  y2 = bit_xor(y1, x0)
+  y5 = bit_xor(y1, x6)
+  y3 = bit_xor(y5, y8)
+  t1 = bit_xor(x4, y12)
+  y15 = bit_xor(t1, x5)
+  y20 = bit_xor(t1, x1)
+  y6 = bit_xor(y15, x7)
+  y10 = bit_xor(y15, t0)
+  y11 = bit_xor(y20, y9)
+  y7 = bit_xor(x7, y11)
+  y17 = bit_xor(y10, y11)
+  y19 = bit_xor(y10, y8)
+  y16 = bit_xor(t0, y11)
+  y21 = bit_xor(y13, y16)
+  y18 = bit_xor(x0, y16)
+  t2 = bit_and(y12, y15)
+  t3 = bit_and(y3, y6)
+  t4 = bit_xor(t3, t2)
+  t5 = bit_and(y4, x7)
+  t6 = bit_xor(t5, t2)
+  t7 = bit_and(y13, y16)
+  t8 = bit_and(y5, y1)
+  t9 = bit_xor(t8, t7)
+  t10 = bit_and(y2, y7)
+  t11 = bit_xor(t10, t7)
+  t12 = bit_and(y9, y11)
+  t13 = bit_and(y14, y17)
+  t14 = bit_xor(t13, t12)
+  t15 = bit_and(y8, y10)
+  t16 = bit_xor(t15, t12)
+  t17 = bit_xor(t4, t14)
+  t18 = bit_xor(t6, t16)
+  t19 = bit_xor(t9, t14)
+  t20 = bit_xor(t11, t16)
+  t21 = bit_xor(t17, y20)
+  t22 = bit_xor(t18, y19)
+  t23 = bit_xor(t19, y21)
+  t24 = bit_xor(t20, y18)
+  t25 = bit_xor(t21, t22)
+  t26 = bit_and(t21, t23)
+  t27 = bit_xor(t24, t26)
+  t28 = bit_and(t25, t27)
+  t29 = bit_xor(t28, t22)
+  t30 = bit_xor(t23, t24)
+  t31 = bit_xor(t22, t26)
+  t32 = bit_and(t31, t30)
+  t33 = bit_xor(t32, t24)
+  t34 = bit_xor(t23, t33)
+  t35 = bit_xor(t27, t33)
+  t36 = bit_and(t24, t35)
+  t37 = bit_xor(t36, t34)
+  t38 = bit_xor(t27, t36)
+  t39 = bit_and(t29, t38)
+  t40 = bit_xor(t25, t39)
+  t41 = bit_xor(t40, t37)
+  t42 = bit_xor(t29, t33)
+  t43 = bit_xor(t29, t40)
+  t44 = bit_xor(t33, t37)
+  t45 = bit_xor(t42, t41)
+  z0 = bit_and(t44, y15)
+  z1 = bit_and(t37, y6)
+  z2 = bit_and(t33, x7)
+  z3 = bit_and(t43, y16)
+  z4 = bit_and(t40, y1)
+  z5 = bit_and(t29, y7)
+  z6 = bit_and(t42, y11)
+  z7 = bit_and(t45, y17)
+  z8 = bit_and(t41, y10)
+  z9 = bit_and(t44, y12)
+  z10 = bit_and(t37, y3)
+  z11 = bit_and(t33, y4)
+  z12 = bit_and(t43, y13)
+  z13 = bit_and(t40, y5)
+  z14 = bit_and(t29, y2)
+  z15 = bit_and(t42, y9)
+  z16 = bit_and(t45, y14)
+  z17 = bit_and(t41, y8)
+  t46 = bit_xor(z15, z16)
+  t47 = bit_xor(z10, z11)
+  t48 = bit_xor(z5, z13)
+  t49 = bit_xor(z9, z10)
+  t50 = bit_xor(z2, z12)
+  t51 = bit_xor(z2, z5)
+  t52 = bit_xor(z7, z8)
+  t53 = bit_xor(z0, z3)
+  t54 = bit_xor(z6, z7)
+  t55 = bit_xor(z16, z17)
+  t56 = bit_xor(z12, t48)
+  t57 = bit_xor(t50, t53)
+  t58 = bit_xor(z4, t46)
+  t59 = bit_xor(z3, t54)
+  t60 = bit_xor(t46, t57)
+  t61 = bit_xor(z14, t57)
+  t62 = bit_xor(t52, t58)
+  t63 = bit_xor(t49, t58)
+  t64 = bit_xor(z4, t59)
+  t65 = bit_xor(t61, t62)
+  t66 = bit_xor(z1, t63)
+  t67 = bit_xor(t64, t65)
+  s3 = bit_xor(t53, t66)
+  ones = 281474976710655
+  return Planes(
+    b7: bit_xor(t59, t63),
+    b6: bit_xor(bit_xor(t64, s3), ones),
+    b5: bit_xor(bit_xor(t55, t67), ones),
+    b4: s3,
+    b3: bit_xor(t51, t66),
+    b2: bit_xor(t47, t65),
+    b1: bit_xor(bit_xor(t56, t62), ones),
+    b0: bit_xor(bit_xor(t48, t60), ones),
+  )
+
+// Wiersz r bloku przesuwa się o r kolumn. W warstwie wiersz to co czwarty bit.
+fn shifted(x: Int) -> Int
+  first = bit_and(x, 18764998447377)
+  second = bit_or(shift_right(bit_and(x, 37521406829088), 4), shift_left(bit_and(x, 8590065666), 12))
+  third = bit_or(shift_right(bit_and(x, 74767931556864), 8), shift_left(bit_and(x, 292062232644), 8))
+  fourth = bit_or(shift_right(bit_and(x, 140739635871744), 12), shift_left(bit_and(x, 9380351707272), 4))
+  return bit_or(bit_or(first, second), bit_or(third, fourth))
+
+// Następny bajt tej samej kolumny.
+fn below(x: Int) -> Int
+  return bit_or(shift_right(bit_and(x, 262709978263278), 1), shift_left(bit_and(x, 18764998447377), 3))
+
+fn below2(x: Int) -> Int
+  return bit_or(shift_right(bit_and(x, 225179981368524), 2), shift_left(bit_and(x, 56294995342131), 2))
+
+fn with_key(p: Planes, k: Planes) -> Planes
+  return Planes(b0: bit_xor(p.b0, k.b0), b1: bit_xor(p.b1, k.b1), b2: bit_xor(p.b2, k.b2), b3: bit_xor(p.b3, k.b3), b4: bit_xor(p.b4, k.b4), b5: bit_xor(p.b5, k.b5), b6: bit_xor(p.b6, k.b6), b7: bit_xor(p.b7, k.b7))
+
+fn rows(p: Planes) -> Planes
+  return Planes(b0: shifted(p.b0), b1: shifted(p.b1), b2: shifted(p.b2), b3: shifted(p.b3), b4: shifted(p.b4), b5: shifted(p.b5), b6: shifted(p.b6), b7: shifted(p.b7))
+
+// Mnożenie kolumn: 2 * (a + b) + b + c + d, gdzie b, c i d to bajty niżej. Mnożenie przez 2 przesuwa warstwy.
+fn columns(p: Planes) -> Planes
+  n0 = below(p.b0)
+  m0 = bit_xor(p.b0, n0)
+  n1 = below(p.b1)
+  m1 = bit_xor(p.b1, n1)
+  n2 = below(p.b2)
+  m2 = bit_xor(p.b2, n2)
+  n3 = below(p.b3)
+  m3 = bit_xor(p.b3, n3)
+  n4 = below(p.b4)
+  m4 = bit_xor(p.b4, n4)
+  n5 = below(p.b5)
+  m5 = bit_xor(p.b5, n5)
+  n6 = below(p.b6)
+  m6 = bit_xor(p.b6, n6)
+  n7 = below(p.b7)
+  m7 = bit_xor(p.b7, n7)
+  return Planes(
+    b0: bit_xor(bit_xor(n0, below2(m0)), m7),
+    b1: bit_xor(bit_xor(bit_xor(n1, below2(m1)), m0), m7),
+    b2: bit_xor(bit_xor(n2, below2(m2)), m1),
+    b3: bit_xor(bit_xor(bit_xor(n3, below2(m3)), m2), m7),
+    b4: bit_xor(bit_xor(bit_xor(n4, below2(m4)), m3), m7),
+    b5: bit_xor(bit_xor(n5, below2(m5)), m4),
+    b6: bit_xor(bit_xor(n6, below2(m6)), m5),
+    b7: bit_xor(bit_xor(n7, below2(m7)), m6),
+  )
+
+// Zamienia osiem słów po 6 bajtów na osiem warstw i z powrotem.
+fn flipped(p: Planes) -> Planes
+  u0 = bit_or(bit_and(p.b0, 93824992236885), shift_left(bit_and(p.b1, 93824992236885), 1))
+  u1 = bit_or(shift_right(bit_and(p.b0, 187649984473770), 1), bit_and(p.b1, 187649984473770))
+  u2 = bit_or(bit_and(p.b2, 93824992236885), shift_left(bit_and(p.b3, 93824992236885), 1))
+  u3 = bit_or(shift_right(bit_and(p.b2, 187649984473770), 1), bit_and(p.b3, 187649984473770))
+  u4 = bit_or(bit_and(p.b4, 93824992236885), shift_left(bit_and(p.b5, 93824992236885), 1))
+  u5 = bit_or(shift_right(bit_and(p.b4, 187649984473770), 1), bit_and(p.b5, 187649984473770))
+  u6 = bit_or(bit_and(p.b6, 93824992236885), shift_left(bit_and(p.b7, 93824992236885), 1))
+  u7 = bit_or(shift_right(bit_and(p.b6, 187649984473770), 1), bit_and(p.b7, 187649984473770))
+  v0 = bit_or(bit_and(u0, 56294995342131), shift_left(bit_and(u2, 56294995342131), 2))
+  v2 = bit_or(shift_right(bit_and(u0, 225179981368524), 2), bit_and(u2, 225179981368524))
+  v1 = bit_or(bit_and(u1, 56294995342131), shift_left(bit_and(u3, 56294995342131), 2))
+  v3 = bit_or(shift_right(bit_and(u1, 225179981368524), 2), bit_and(u3, 225179981368524))
+  v4 = bit_or(bit_and(u4, 56294995342131), shift_left(bit_and(u6, 56294995342131), 2))
+  v6 = bit_or(shift_right(bit_and(u4, 225179981368524), 2), bit_and(u6, 225179981368524))
+  v5 = bit_or(bit_and(u5, 56294995342131), shift_left(bit_and(u7, 56294995342131), 2))
+  v7 = bit_or(shift_right(bit_and(u5, 225179981368524), 2), bit_and(u7, 225179981368524))
+  w0 = bit_or(bit_and(v0, 16557351571215), shift_left(bit_and(v4, 16557351571215), 4))
+  w4 = bit_or(shift_right(bit_and(v0, 264917625139440), 4), bit_and(v4, 264917625139440))
+  w1 = bit_or(bit_and(v1, 16557351571215), shift_left(bit_and(v5, 16557351571215), 4))
+  w5 = bit_or(shift_right(bit_and(v1, 264917625139440), 4), bit_and(v5, 264917625139440))
+  w2 = bit_or(bit_and(v2, 16557351571215), shift_left(bit_and(v6, 16557351571215), 4))
+  w6 = bit_or(shift_right(bit_and(v2, 264917625139440), 4), bit_and(v6, 264917625139440))
+  w3 = bit_or(bit_and(v3, 16557351571215), shift_left(bit_and(v7, 16557351571215), 4))
+  w7 = bit_or(shift_right(bit_and(v3, 264917625139440), 4), bit_and(v7, 264917625139440))
+  return Planes(b0: w0, b1: w1, b2: w2, b3: w3, b4: w4, b5: w5, b6: w6, b7: w7)
+
+fn aes_rounds(start: Planes, keys: List<Planes>) -> Planes
+  var p = with_key(start, at(keys, 0))
+  var i = 1
+  while i < 14
+    p = with_key(columns(rows(substituted(p))), at(keys, i))
+    i = i + 1
+  return with_key(rows(substituted(p)), at(keys, 14))
+
+// Słowo i składa się z bajtów i, i + 8, i + 16 i tak dalej.
+fn planes(data: Bytes) -> Planes
+  return flipped(Planes(b0: word(data, 0), b1: word(data, 1), b2: word(data, 2), b3: word(data, 3), b4: word(data, 4), b5: word(data, 5), b6: word(data, 6), b7: word(data, 7)))
+
+fn word(data: Bytes, i: Int) -> Int
+  return at(data, i) + shift_left(at(data, i + 8), 8) + shift_left(at(data, i + 16), 16) + shift_left(at(data, i + 24), 24) + shift_left(at(data, i + 32), 32) + shift_left(at(data, i + 40), 40)
+
+fn plane_bytes(p: Planes) -> Bytes
+  w = flipped(p)
+  var out = []
+  var shift = 0
+  while shift < 48
+    out = out + [bit_and(shift_right(w.b0, shift), 255), bit_and(shift_right(w.b1, shift), 255), bit_and(shift_right(w.b2, shift), 255), bit_and(shift_right(w.b3, shift), 255), bit_and(shift_right(w.b4, shift), 255), bit_and(shift_right(w.b5, shift), 255), bit_and(shift_right(w.b6, shift), 255), bit_and(shift_right(w.b7, shift), 255)]
+    shift = shift + 8
+  return bytes(out)
+
+// Klucze 15 rund. Każdy jest powtórzony dla trzech bloków.
+fn aes_keys(key: Bytes) -> List<Planes>
+  var all = key
+  var rcon = 1
+  while len(all) < 240
+    size = len(all)
+    var last = slice(all, size - 4, size)
+    if size % 32 == 0
+      s = plane_bytes(substituted(planes(last + zero_bytes(44))))
+      last = bytes([bit_xor(at(s, 1), rcon), at(s, 2), at(s, 3), at(s, 0)])
+      rcon = rcon * 2
+    if size % 32 == 16
+      last = slice(plane_bytes(substituted(planes(last + zero_bytes(44)))), 0, 4)
+    all = all + xored(slice(all, size - 32, size - 28), last)
+  var out = []
+  var i = 0
+  while i < 240
+    k = slice(all, i, i + 16)
+    out = out + [planes(k + k + k)]
+    i = i + 16
+  return out
+
+// 48 bajtów strumienia: zaszyfrowane bloki z licznikami `from`, `from + 1` i `from + 2`.
+fn stream(nonce: Bytes, from: Int, keys: List<Planes>) -> Bytes
+  return aes_blocks(nonce + four_bytes(from) + nonce + four_bytes(from + 1) + nonce + four_bytes(from + 2), keys)
+
+// Licznik 1 służy do podpisu, więc dane zaczynają się od 2.
+fn with_stream(data: Bytes, nonce: Bytes, keys: List<Planes>) -> Bytes
+  parts = (len(data) + 47) / 48
+  var out = bytes([])
+  var i = 0
+  while i < parts
+    part = slice(data, i * 48, min(len(data), i * 48 + 48))
+    out = out + xored(part, stream(nonce, 2 + i * 3, keys))
+    i = i + 1
+  return out
+
+// `b` może być dłuższe. Nadmiar się nie liczy.
+fn xored(a: Bytes, b: Bytes) -> Bytes
+  var out = []
+  var i = 0
+  while i < len(a)
+    out = out + [bit_xor(at(a, i), at(b, i))]
+    i = i + 1
+  return bytes(out)
+
+// GHASH: bit 0 to najstarszy bit bajtu 0, a mnożenie przez x przesuwa w prawo.
+fn powers_of(h: Bytes) -> Powers
+  var high = []
+  var middle = []
+  var low = []
+  var v = Hash(high: big(h, 0, 6), middle: big(h, 6, 12), low: big(h, 12, 16))
+  while len(high) < 128
+    high = high + [v.high]
+    middle = middle + [v.middle]
+    low = low + [v.low]
+    over = bit_and(v.low, 1)
+    v = Hash(
+      high: bit_xor(shift_right(v.high, 1), over * 247390116249600),
+      middle: bit_or(shift_right(v.middle, 1), shift_left(bit_and(v.high, 1), 47)),
+      low: bit_or(shift_right(v.low, 1), shift_left(bit_and(v.middle, 1), 31)),
+    )
+  return Powers(high: high, middle: middle, low: low)
+
+fn hashed(from: Hash, data: Bytes, powers: Powers) -> Hash
+  full = data + zero_bytes((16 - len(data) % 16) % 16)
+  var h = from
+  var i = 0
+  while i < len(full)
+    h = multiplied(Hash(high: bit_xor(h.high, big(full, i, i + 6)), middle: bit_xor(h.middle, big(full, i + 6, i + 12)), low: bit_xor(h.low, big(full, i + 12, i + 16))), powers)
+    i = i + 16
+  return h
+
+fn multiplied(x: Hash, powers: Powers) -> Hash
+  a = bit_products(x.high, 48, 0, powers)
+  b = bit_products(x.middle, 48, 48, powers)
+  c = bit_products(x.low, 32, 96, powers)
+  return Hash(high: bit_xor(bit_xor(a.high, b.high), c.high), middle: bit_xor(bit_xor(a.middle, b.middle), c.middle), low: bit_xor(bit_xor(a.low, b.low), c.low))
+
+// Mnożenie przez bit zamiast `if`, żeby czas nie zależał od danych.
+fn bit_products(x: Int, count: Int, from: Int, powers: Powers) -> Hash
+  highs = powers.high
+  middles = powers.middle
+  lows = powers.low
+  var high = 0
+  var middle = 0
+  var low = 0
+  var i = 0
+  while i < count
+    bit = bit_and(shift_right(x, count - 1 - i), 1)
+    high = bit_xor(high, bit * at(highs, from + i))
+    middle = bit_xor(middle, bit * at(middles, from + i))
+    low = bit_xor(low, bit * at(lows, from + i))
+    i = i + 1
+  return Hash(high: high, middle: middle, low: low)
+
+fn hash_bytes(h: Hash) -> Bytes
+  return slice(eight_bytes(h.high), 2, 8) + slice(eight_bytes(h.middle), 2, 8) + four_bytes(h.low)
+
+fn big(data: Bytes, from: Int, to: Int) -> Int
+  var out = 0
+  var i = from
+  while i < to
+    out = out * 256 + at(data, i)
+    i = i + 1
+  return out
+
+fn four_bytes(n: Int) -> Bytes
+  return bytes([shift_right(n, 24), bit_and(shift_right(n, 16), 255), bit_and(shift_right(n, 8), 255), bit_and(n, 255)])
+
+// Osiem bajtów, z których pierwsze dwa to zera albo najstarsze bity.
+fn eight_bytes(n: Int) -> Bytes
+  return four_bytes(shift_right(n, 32)) + four_bytes(bit_and(n, 4294967295))
+
+fn zero_bytes(count: Int) -> Bytes
+  var out = []
+  while len(out) < count
+    out = out + [0]
+  return bytes(out)

@@ -33,3 +33,21 @@ fn changed(data: Bytes, place: Int(value >= 0)) -> Bytes
   desc Dane ze zmienionym jednym bitem w bajcie `place`.
   example changed(bytes([4, 4]), 1) == bytes([4, 5])
   return replace_at(data, place, bit_xor(at(data, place), 1))
+
+fn from_hex(text: String) -> Bytes
+  desc Bajty zapisane szesnastkowo, tak jak w wektorach testowych.
+  example from_hex("00ff1a") == bytes([0, 255, 26])
+  digits = to_bytes(text)
+  var out = []
+  var i = 0
+  while i < len(digits)
+    out = out + [hex_digit(at(digits, i)) * 16 + hex_digit(at(digits, i + 1))]
+    i = i + 2
+  return bytes(out)
+
+fn hex_digit(code: Int) -> Int
+  desc Wartość jednej cyfry: 48 to kod `0`, a 97 to kod `a`.
+  example hex_digit(102) == 15
+  if code < 97
+    return code - 48
+  return code - 87
