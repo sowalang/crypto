@@ -1,0 +1,201 @@
+// Słowa SHA-512 mają 64 bity, a `Int` jest dokładny do 53, więc każde słowo to dwie połówki: wyższa (1) i niższa (2).
+type Sha512
+  a1: Int
+  a2: Int
+  b1: Int
+  b2: Int
+  c1: Int
+  c2: Int
+  d1: Int
+  d2: Int
+  e1: Int
+  e2: Int
+  f1: Int
+  f2: Int
+  g1: Int
+  g2: Int
+  h1: Int
+  h2: Int
+
+type RoundKeys
+  high: List<Int>
+  low: List<Int>
+
+fn sha384_digest(data: Bytes) -> Bytes(len(value) == 48)
+  return slice(digest_from(start384(), data), 0, 48)
+
+fn sha512_digest(data: Bytes) -> Bytes(len(value) == 64)
+  return digest_from(start512(), data)
+
+// Po danych stoi bajt 128, zera i długość w bitach zapisana na 16 bajtach, a całość dzieli się na bloki po 128 bajtów.
+fn digest_from(start: Sha512, data: Bytes) -> Bytes(len(value) == 64)
+  var ending = [128]
+  while (len(data) + len(ending)) % 128 != 112
+    ending = ending + [0]
+  bits = len(data) * 8
+  all = data + bytes(ending) + half_bytes([0, 0, shift_right(bits, 32), low_half(bits)])
+  keys = sha512_keys()
+  var s = start
+  var i = 0
+  while i < len(all)
+    s = mixed_block(s, all, i, keys)
+    i = i + 128
+  return half_bytes([s.a1, s.a2, s.b1, s.b2, s.c1, s.c2, s.d1, s.d2, s.e1, s.e2, s.f1, s.f2, s.g1, s.g2, s.h1, s.h2])
+
+fn mixed_block(s: Sha512, data: Bytes, from: Int, keys: RoundKeys) -> Sha512
+  var high = []
+  var low = []
+  while len(high) < 16
+    high = high + [half_at(data, from + len(high) * 8)]
+    low = low + [half_at(data, from + len(low) * 8 + 4)]
+  var i = 16
+  while i < 80
+    x1 = at(high, i - 15)
+    x2 = at(low, i - 15)
+    y1 = at(high, i - 2)
+    y2 = at(low, i - 2)
+    // Po obrotach jest jeszcze przesunięcie o 7 i o 6: bity, które wypadły z całego słowa, nie wracają.
+    sum1 = at(high, i - 16) + at(high, i - 7) + bit_xor(early_half(x1, x2), shift_right(x1, 7)) + bit_xor(late_half(y1, y2), shift_right(y1, 6))
+    moved_x = shift_right(x2, 7) + shift_left(bit_and(x1, 127), 25)
+    moved_y = shift_right(y2, 6) + shift_left(bit_and(y1, 63), 26)
+    sum2 = at(low, i - 16) + at(low, i - 7) + bit_xor(early_half(x2, x1), moved_x) + bit_xor(late_half(y2, y1), moved_y)
+    high = high + [high_half(sum1, sum2)]
+    low = low + [low_half(sum2)]
+    i = i + 1
+  keys1 = keys.high
+  keys2 = keys.low
+  var a1 = s.a1
+  var a2 = s.a2
+  var b1 = s.b1
+  var b2 = s.b2
+  var c1 = s.c1
+  var c2 = s.c2
+  var d1 = s.d1
+  var d2 = s.d2
+  var e1 = s.e1
+  var e2 = s.e2
+  var f1 = s.f1
+  var f2 = s.f2
+  var g1 = s.g1
+  var g2 = s.g2
+  var h1 = s.h1
+  var h2 = s.h2
+  i = 0
+  while i < 80
+    t1 = h1 + at(keys1, i) + at(high, i) + chosen_half(e1, e2, f1, g1)
+    t2 = h2 + at(keys2, i) + at(low, i) + chosen_half(e2, e1, f2, g2)
+    u1 = t1 + most_half(a1, a2, b1, c1)
+    u2 = t2 + most_half(a2, a1, b2, c2)
+    h1 = g1
+    h2 = g2
+    g1 = f1
+    g2 = f2
+    f1 = e1
+    f2 = e2
+    e1 = high_half(d1 + t1, d2 + t2)
+    e2 = low_half(d2 + t2)
+    d1 = c1
+    d2 = c2
+    c1 = b1
+    c2 = b2
+    b1 = a1
+    b2 = a2
+    a1 = high_half(u1, u2)
+    a2 = low_half(u2)
+    i = i + 1
+  return Sha512(
+    a1: high_half(s.a1 + a1, s.a2 + a2),
+    a2: low_half(s.a2 + a2),
+    b1: high_half(s.b1 + b1, s.b2 + b2),
+    b2: low_half(s.b2 + b2),
+    c1: high_half(s.c1 + c1, s.c2 + c2),
+    c2: low_half(s.c2 + c2),
+    d1: high_half(s.d1 + d1, s.d2 + d2),
+    d2: low_half(s.d2 + d2),
+    e1: high_half(s.e1 + e1, s.e2 + e2),
+    e2: low_half(s.e2 + e2),
+    f1: high_half(s.f1 + f1, s.f2 + f2),
+    f2: low_half(s.f2 + f2),
+    g1: high_half(s.g1 + g1, s.g2 + g2),
+    g2: low_half(s.g2 + g2),
+    h1: high_half(s.h1 + h1, s.h2 + h2),
+    h2: low_half(s.h2 + h2),
+  )
+
+// Obrót słowa w prawo o `n` bitów: połówka traci `n` ostatnich bitów, a na początek wchodzi `n` ostatnich bitów drugiej.
+// Obrót o więcej niż 32 to zamiana połówek i obrót o resztę. Liczby są wpisane wprost, bo tak jest 3 razy szybciej.
+
+// Obroty o 1 i 8.
+fn early_half(half: Int, other: Int) -> Int
+  by1 = shift_right(half, 1) + shift_left(bit_and(other, 1), 31)
+  by8 = shift_right(half, 8) + shift_left(bit_and(other, 255), 24)
+  return bit_xor(by1, by8)
+
+// Obroty o 19 i 61.
+fn late_half(half: Int, other: Int) -> Int
+  by19 = shift_right(half, 19) + shift_left(bit_and(other, 524287), 13)
+  by61 = shift_right(other, 29) + shift_left(bit_and(half, 536870911), 3)
+  return bit_xor(by19, by61)
+
+// Obroty słowa `e` o 14, 18 i 41 i wybór bitów z `f` albo `g`.
+fn chosen_half(half: Int, other: Int, f: Int, g: Int) -> Int
+  by14 = shift_right(half, 14) + shift_left(bit_and(other, 16383), 18)
+  by18 = shift_right(half, 18) + shift_left(bit_and(other, 262143), 14)
+  by41 = shift_right(other, 9) + shift_left(bit_and(half, 511), 23)
+  return bit_xor(bit_xor(by14, by18), by41) + bit_xor(g, bit_and(half, bit_xor(f, g)))
+
+// Obroty słowa `a` o 28, 34 i 39 i bity, które ma większość z `a`, `b` i `c`.
+fn most_half(half: Int, other: Int, b: Int, c: Int) -> Int
+  by28 = shift_right(half, 28) + shift_left(bit_and(other, 268435455), 4)
+  by34 = shift_right(other, 2) + shift_left(bit_and(half, 3), 30)
+  by39 = shift_right(other, 7) + shift_left(bit_and(half, 127), 25)
+  return bit_xor(bit_xor(by28, by34), by39) + bit_or(bit_and(half, b), bit_and(c, bit_or(half, b)))
+
+// Nadmiar z niższej połówki przechodzi do wyższej.
+fn high_half(high: Int, low: Int) -> Int
+  return low_half(high + shift_right(low, 32))
+
+fn low_half(x: Int) -> Int
+  return bit_and(x, 4294967295)
+
+fn half_at(data: Bytes, from: Int) -> Int
+  return at(data, from) * 16777216 + at(data, from + 1) * 65536 + at(data, from + 2) * 256 + at(data, from + 3)
+
+fn half_bytes(words: List<Int>) -> Bytes
+  var out = []
+  for w in words
+    out = out + [shift_right(w, 24), bit_and(shift_right(w, 16), 255), bit_and(shift_right(w, 8), 255), bit_and(w, 255)]
+  return bytes(out)
+
+// Początki ułamków z pierwiastków kwadratowych pierwszych ośmiu liczb pierwszych, a dla SHA-384 następnych ośmiu.
+fn start512() -> Sha512
+  return Sha512(a1: 1779033703, a2: 4089235720, b1: 3144134277, b2: 2227873595, c1: 1013904242, c2: 4271175723, d1: 2773480762, d2: 1595750129, e1: 1359893119, e2: 2917565137, f1: 2600822924, f2: 725511199, g1: 528734635, g2: 4215389547, h1: 1541459225, h2: 327033209)
+
+fn start384() -> Sha512
+  return Sha512(a1: 3418070365, a2: 3238371032, b1: 1654270250, b2: 914150663, c1: 2438529370, c2: 812702999, d1: 355462360, d2: 4144912697, e1: 1731405415, e2: 4290775857, f1: 2394180231, f2: 1750603025, g1: 3675008525, g2: 1694076839, h1: 1203062813, h2: 3204075428)
+
+// Początki ułamków z pierwiastków sześciennych kolejnych 80 liczb pierwszych.
+fn sha512_keys() -> RoundKeys
+  high = [
+    1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221, 3624381080,
+    310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580, 3835390401, 4022224774,
+    264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986, 2554220882, 2821834349, 2952996808,
+    3210313671, 3336571891, 3584528711, 113926993, 338241895, 666307205, 773529912, 1294757372, 1396182291,
+    1695183700, 1986661051, 2177026350, 2456956037, 2730485921, 2820302411, 3259730800, 3345764771, 3516065817,
+    3600352804, 4094571909, 275423344, 430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063,
+    1747873779, 1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298,
+    3391569614, 3515267271, 3940187606, 4118630271, 116418474, 174292421, 289380356, 460393269, 685471733, 852142971,
+    1017036298, 1126000580, 1288033470, 1501505948, 1607167915, 1816402316,
+  ]
+  low = [
+    3609767458, 602891725, 3964484399, 2173295548, 4081628472, 3053834265, 2937671579, 3664609560, 2734883394,
+    1164996542, 1323610764, 3590304994, 4068182383, 991336113, 633803317, 3479774868, 2666613458, 944711139,
+    2341262773, 2007800933, 1495990901, 1856431235, 3175218132, 2198950837, 3999719339, 766784016, 2566594879,
+    3203337956, 1034457026, 2466948901, 3758326383, 168717936, 1188179964, 1546045734, 1522805485, 2643833823,
+    2343527390, 1014477480, 1206759142, 344077627, 1290863460, 3158454273, 3505952657, 106217008, 3606008344,
+    1432725776, 1467031594, 851169720, 3100823752, 1363258195, 3750685593, 3785050280, 3318307427, 3812723403,
+    2003034995, 3602036899, 1575990012, 1125592928, 2716904306, 442776044, 593698344, 3733110249, 2999351573,
+    3815920427, 3928383900, 566280711, 3454069534, 4000239992, 1914138554, 2731055270, 3203993006, 320620315,
+    587496836, 1086792851, 365543100, 2618297676, 3409855158, 4234509866, 987167468, 1246189591,
+  ]
+  return RoundKeys(high: high, low: low)

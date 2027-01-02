@@ -1,0 +1,5 @@
+desc Kody z aplikacji uwierzytelniających: TOTP z normy RFC 6238. Liczy je SHA-1, bo to domyślny skrót w tej normie i w aplikacjach. Gdzie indziej nie należy go już używać, więc program go nie dostaje.
+
+fn totp_code(secret: TotpSecret, step: Int(value >= 0)) -> String(matches(value, "^[0-9]{6}$"))
+  desc Kod na 30 sekund numer `step`, licząc od początku 1970 roku.
+  example totp_code("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", 1) == "287082"

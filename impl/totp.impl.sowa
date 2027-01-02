@@ -1,0 +1,124 @@
+type Sha1
+  a: Int
+  b: Int
+  c: Int
+  d: Int
+  e: Int
+
+fn totp_code(secret: TotpSecret, step: Int(value >= 0)) -> String(matches(value, "^[0-9]{6}$"))
+  signed = hmac_sha1(word_bytes([shift_right(step, 32), cut32(step)]), from_base32(secret))
+  // Ostatnie 4 bity mówią, od którego bajtu wziąć liczbę. Jej najwyższy bit się nie liczy.
+  from = bit_and(at(signed, 19), 15)
+  var left = bit_and(word_at(signed, from), 2147483647)
+  var code = ""
+  while len(code) < 6
+    code = to_json(left % 10) + code
+    left = left / 10
+  return code
+
+// 8 znaków to 5 bajtów. Bity, które zostają na końcu, pomija, tak jak inne programy.
+fn from_base32(text: String) -> Bytes
+  example from_base32("MZXW6YTBOI") == to_bytes("foobar")
+  example from_base32("AZ27") == bytes([6, 117])
+  var out = []
+  var held = 0
+  var bits = 0
+  codes = to_bytes(text)
+  var i = 0
+  while i < len(codes)
+    held = held * 32 + letter_value(at(codes, i))
+    bits = bits + 5
+    i = i + 1
+    if bits >= 8
+      bits = bits - 8
+      out = out + [shift_right(held, bits)]
+      held = bit_and(held, shift_left(1, bits) - 1)
+  return bytes(out)
+
+// Litery od A to liczby od 0, a cyfry od 2 to liczby od 26.
+fn letter_value(code: Int) -> Int
+  if code >= 65
+    return code - 65
+  return code - 24
+
+// HMAC z kluczem nie dłuższym niż blok, czyli 64 bajty.
+fn hmac_sha1(data: Bytes, key: Bytes) -> Bytes
+  // Wektory z RFC 2202.
+  example to_hex(hmac_sha1(to_bytes("what do ya want for nothing?"), to_bytes("Jefe"))) == "effcdf6ae5eb2fa2d27416d5f184df9c259a7c79"
+  example to_hex(hmac_sha1(to_bytes("Hi There"), bytes([11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11]))) == "b617318655057264e28bc0b6fb378c8ef146be00"
+  return sha1(marked(key, 92) + sha1(marked(key, 54) + data))
+
+// Klucz dopełniony zerami do bloku, każdy bajt zmieniony przez xor z `mark`.
+fn marked(key: Bytes, mark: Int) -> Bytes
+  var out = []
+  while len(out) < len(key)
+    out = out + [bit_xor(at(key, len(out)), mark)]
+  while len(out) < 64
+    out = out + [mark]
+  return bytes(out)
+
+fn sha1(data: Bytes) -> Bytes
+  // Wektory z FIPS 180-4.
+  example to_hex(sha1(bytes([]))) == "da39a3ee5e6b4b0d3255bfef95601890afd80709"
+  example to_hex(sha1(to_bytes("abc"))) == "a9993e364706816aba3e25717850c26c9cd0d89d"
+  example to_hex(sha1(to_bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"))) == "84983e441c3bd26ebaae4aa1f95129e5e54670f1"
+  var ending = [128]
+  while (len(data) + len(ending)) % 64 != 56
+    ending = ending + [0]
+  bits = len(data) * 8
+  all = data + bytes(ending) + word_bytes([shift_right(bits, 32), cut32(bits)])
+  var s = Sha1(a: 1732584193, b: 4023233417, c: 2562383102, d: 271733878, e: 3285377520)
+  var i = 0
+  while i < len(all)
+    s = mixed_sha1(s, all, i)
+    i = i + 64
+  return word_bytes([s.a, s.b, s.c, s.d, s.e])
+
+fn mixed_sha1(s: Sha1, data: Bytes, from: Int) -> Sha1
+  var w = []
+  while len(w) < 16
+    w = w + [word_at(data, from + len(w) * 4)]
+  while len(w) < 80
+    i = len(w)
+    w = w + [turned_left(bit_xor(bit_xor(at(w, i - 3), at(w, i - 8)), bit_xor(at(w, i - 14), at(w, i - 16))), 1)]
+  var a = s.a
+  var b = s.b
+  var c = s.c
+  var d = s.d
+  var e = s.e
+  var i = 0
+  while i < 80
+    next = cut32(turned_left(a, 5) + e + at(w, i) + picked(b, c, d, i / 20))
+    e = d
+    d = c
+    c = turned_left(b, 30)
+    b = a
+    a = next
+    i = i + 1
+  return Sha1(a: cut32(s.a + a), b: cut32(s.b + b), c: cut32(s.c + c), d: cut32(s.d + d), e: cut32(s.e + e))
+
+// Każde 20 rund miesza inaczej i dodaje inną stałą.
+fn picked(b: Int, c: Int, d: Int, part: Int) -> Int
+  if part == 0
+    return bit_xor(d, bit_and(b, bit_xor(c, d))) + 1518500249
+  if part == 2
+    return bit_or(bit_and(b, c), bit_and(d, bit_or(b, c))) + 2400959708
+  last = bit_xor(b, bit_xor(c, d))
+  if part == 1
+    return last + 1859775393
+  return last + 3395469782
+
+fn turned_left(x: Int, n: Int) -> Int
+  return shift_right(x, 32 - n) + shift_left(bit_and(x, shift_left(1, 32 - n) - 1), n)
+
+fn cut32(x: Int) -> Int
+  return bit_and(x, 4294967295)
+
+fn word_at(data: Bytes, from: Int) -> Int
+  return at(data, from) * 16777216 + at(data, from + 1) * 65536 + at(data, from + 2) * 256 + at(data, from + 3)
+
+fn word_bytes(words: List<Int>) -> Bytes
+  var out = []
+  for w in words
+    out = out + [shift_right(w, 24), bit_and(shift_right(w, 16), 255), bit_and(shift_right(w, 8), 255), bit_and(w, 255)]
+  return bytes(out)
